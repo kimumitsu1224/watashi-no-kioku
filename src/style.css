@@ -362,3 +362,6 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 /* できごとの記入欄も小さめに（2026-11-28） */
 .sec .adder:has(#add-event) input { font-size: 13px; min-height: 34px; padding: 6px 10px; border-radius: 10px; }
 .sec .adder:has(#add-event) .add-btn { width: 34px; min-height: 34px; font-size: 18px; border-radius: 10px; }
+/* 写真の「差し替え・外す」はふだん隠す。写真をタップすると出る（2026-11-28） */
+.shot .shot-actions { opacity: 0; pointer-events: none; transition: opacity .15s; }
+.shot.show-actions .shot-actions { opacity: 1; pointer-events: auto; }

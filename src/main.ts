@@ -312,7 +312,11 @@ function secPhotos() {
     if (p) {
       const img = h('img', { alt: `ベストショット${i + 1}`, loading: 'lazy' }) as HTMLImageElement;
       photoUrl(p.id).then((u) => { if (u) img.src = u; });
-      slots.push(h('figure', { class: 'shot' }, img,
+      // 差し替え・外すは、ふだんは隠しておき、写真をタップしたときだけ出す
+      slots.push(h('figure', { class: 'shot', onclick: (e: Event) => {
+        if ((e.target as HTMLElement).closest('button')) return;
+        (e.currentTarget as HTMLElement).classList.toggle('show-actions');
+      } }, img,
         h('div', { class: 'shot-actions' },
           h('button', { class: 'chip', onclick: () => pickPhoto(i) }, '差し替え'),
           h('button', { class: 'chip quiet', onclick: () => removePhoto(i) }, '外す'))));
