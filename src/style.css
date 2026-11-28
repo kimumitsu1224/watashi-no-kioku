@@ -359,3 +359,6 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 .empty-shot .plus { opacity: .6; }
 .gphoto { background: rgba(255,255,255,.45); border-color: color-mix(in srgb, var(--tone-ink) 18%, transparent); color: color-mix(in srgb, var(--tone-ink) 65%, transparent); }
 .ghost { border-color: color-mix(in srgb, var(--line) 60%, transparent); }
+/* できごとの記入欄も小さめに（2026-11-28） */
+.sec .adder:has(#add-event) input { font-size: 13px; min-height: 34px; padding: 6px 10px; border-radius: 10px; }
+.sec .adder:has(#add-event) .add-btn { width: 34px; min-height: 34px; font-size: 18px; border-radius: 10px; }
