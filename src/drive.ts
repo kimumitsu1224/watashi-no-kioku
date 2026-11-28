@@ -27,7 +27,20 @@ declare global {
 
 export const isConfigured = () => GOOGLE_CLIENT_ID.endsWith('.apps.googleusercontent.com');
 
-let token: { value: string; until: number; scope: string } | null = null;
+// 合鍵は、アプリを閉じて開き直しても期限（1時間）までは使えるよう、この端末にしまっておく。
+// （開くたびにログインの窓が出るのを減らすため、2026-11-29）
+type Token = { value: string; until: number; scope: string };
+const TOKEN_KEY = 'kioku-google-token';
+let token: Token | null = (() => {
+  try {
+    const t = JSON.parse(localStorage.getItem(TOKEN_KEY) ?? 'null') as Token | null;
+    return t && t.until > Date.now() + 60_000 ? t : null;
+  } catch { return null; }
+})();
+function keepToken(t: Token | null) {
+  token = t;
+  try { if (t) localStorage.setItem(TOKEN_KEY, JSON.stringify(t)); else localStorage.removeItem(TOKEN_KEY); } catch { /* しまえなくても動く */ }
+}
 export const hasToken = () => !!token && token.until > Date.now() + 60_000;
 /** その権限（カレンダー・Gmail など）をもらえているか。ログイン画面でチェックを外されることもある */
 export const hasScope = (s: string) => hasToken() && token!.scope.split(' ').includes(s);
@@ -56,7 +69,7 @@ export async function signIn(): Promise<void> {
       scope: SCOPES.join(' '),
       callback: (r) => {
         if (r.error || !r.access_token) return reject(new Error(r.error ?? 'ログインできませんでした'));
-        token = { value: r.access_token, until: Date.now() + (r.expires_in ?? 3600) * 1000, scope: r.scope ?? SCOPES.join(' ') };
+        keepToken({ value: r.access_token, until: Date.now() + (r.expires_in ?? 3600) * 1000, scope: r.scope ?? SCOPES.join(' ') });
         for (const f of signInListeners) f();
         resolve();
       },
@@ -72,13 +85,13 @@ export const onSignIn = (f: () => void) => { signInListeners.push(f); };
 
 export function signOut() {
   if (token) window.google?.accounts.oauth2.revoke(token.value);
-  token = null;
+  keepToken(null);
 }
 
 export async function api(url: string, init: RequestInit = {}): Promise<Response> {
   if (!hasToken()) throw new Error('ログインの期限が切れました。もう一度「同期」を押してください');
   const res = await fetch(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token!.value}` } });
-  if (res.status === 401) { token = null; throw new Error('ログインの期限が切れました。もう一度「同期」を押してください'); }
+  if (res.status === 401) { keepToken(null); throw new Error('ログインの期限が切れました。もう一度「同期」を押してください'); }
   if (!res.ok) throw Object.assign(new Error(`Googleとのやりとりに失敗しました（${res.status}）`), { status: res.status });
   return res;
 }

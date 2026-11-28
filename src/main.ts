@@ -560,31 +560,17 @@ function syncBox() {
     h('span', { id: 'sync-status', class: 'sync-status', 'aria-live': 'polite' }, syncMsg));
 }
 
-// 一度でも同期したことがある端末は、開いたあと最初に画面に触れたときに自動でログインしてそろえる。
-// （人が触ったのをきっかけにしないと、ブラウザがログインの窓を止めてしまうため）
-let touchArmed = false;
-async function armFirstTouch() {
-  if (touchArmed || drive.hasToken() || !drive.isConfigured()) return;
-  if (!(await store.getMeta<boolean>('everSynced'))) return;
-  touchArmed = true;
-  const go = () => {
-    document.removeEventListener('pointerup', go, true);
-    touchArmed = false;
-    if (!drive.hasToken()) runSync(true);
-  };
-  document.addEventListener('pointerup', go, true);
-}
-// アプリに戻ってきたとき：合鍵が生きていればそろえる。切れていれば、次のひと触りでそろえる
+// ログインの窓は「同期」ボタンを押したときだけ出す（勝手に出ると多すぎるので、2026-11-29 kimumitsu）。
+// 合鍵が生きている1時間のあいだは、書き換えたとき・3分ごと・アプリに戻ってきたときに黙ってそろえる。
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
-  if (drive.hasToken()) runSync(false); else armFirstTouch();
+  if (document.visibilityState === 'visible' && drive.hasToken()) runSync(false);
 });
 // 開いているあいだは3分ごとに、ほかの端末で書いたぶんを受け取る
 window.setInterval(() => { if (document.visibilityState === 'visible' && drive.hasToken()) runSync(false); }, 3 * 60 * 1000);
-armFirstTouch();
+if (drive.hasToken()) runSync(false);
 
 store.onLocalChange(() => {
-  if (!drive.hasToken()) { armFirstTouch(); return; }
+  if (!drive.hasToken()) return;
   clearTimeout(syncTimer);
   syncTimer = window.setTimeout(() => runSync(false), 4000);
 });

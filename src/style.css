@@ -379,3 +379,20 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 .sheet.slide-next { animation: slide-in-next .2s ease-out; }
 .sheet.slide-prev { animation: slide-in-prev .2s ease-out; }
 @media (prefers-reduced-motion: reduce) { .sheet.slide-next, .sheet.slide-prev { animation: none; } }
+
+/* 2026-11-29 上の帯を少しだけ薄く（ほかを広く見せる） */
+.top { padding-block: 7px 6px; }
+.brand-name { font-size: 13px; }
+.streak { font-size: 12px; }
+.datenav { margin-top: 0; }
+.nav-btn { width: 38px; height: 38px; font-size: 21px; }
+.date-label { padding: 1px 0; line-height: 1.12; }
+.date-main { font-size: 29px; }
+.date-sub { font-size: 12px; margin-top: 0; }
+.sheet { margin-top: 12px; }
+
+/* 写真は1枚目を大きく、でも少しだけ控えめに（大きい1枚を横長 5:4 にして高さを2割ほど低く） */
+.shots { grid-template-rows: 1fr 1fr; }
+.shots > :first-child { aspect-ratio: 5 / 4; }
+.shots > :not(:first-child) { aspect-ratio: auto; min-height: 0; contain: size; }
+.shots > :not(:first-child) img { position: absolute; inset: 0; }
