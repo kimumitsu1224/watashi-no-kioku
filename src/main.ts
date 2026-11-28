@@ -484,10 +484,12 @@ function diaryFooter() {
       status.textContent = `読み込めませんでした：${(e as Error).message}`;
     }
   };
+  // 説明文を先に（2行・中央）、そのあとに同期・通知・バックアップをまとめて一番下に（2026-11-29）
   return h('footer', { class: 'foot' },
+    h('p', { class: 'foot-note' }, '入力は自動で保存されます。', h('br'),
+      drive.isConfigured() ? 'Googleドライブとつなぐと、ほかの端末と同じ日記になります。' : '保存先はこの端末の中だけです。'),
     syncBox(),
     notifyBox(),
-    h('p', {}, drive.isConfigured() ? '入力は自動で保存されます。Googleドライブとつなぐと、ほかの端末と同じ日記になります。' : '入力は自動で保存されます。保存先はこの端末の中だけです。'),
     h('div', { class: 'foot-actions' },
       h('button', { class: 'chip', onclick: async () => { status.textContent = await exportBackup(); } }, 'バックアップを書き出す'),
       h('button', { class: 'chip quiet', onclick: () => fileIn.click() }, 'バックアップから戻す'),

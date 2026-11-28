@@ -396,3 +396,5 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 .shots > :first-child { aspect-ratio: 5 / 4; }
 .shots > :not(:first-child) { aspect-ratio: auto; min-height: 0; contain: size; }
 .shots > :not(:first-child) img { position: absolute; inset: 0; }
+.foot .foot-note { margin-bottom: 6px; line-height: 1.7; }
+.foot .sync-box { justify-content: center; }
