@@ -15,7 +15,7 @@ declare global {
             client_id: string;
             scope: string;
             prompt?: string;
-            callback: (r: { access_token?: string; expires_in?: number; error?: string }) => void;
+            callback: (r: { access_token?: string; expires_in?: number; scope?: string; error?: string }) => void;
             error_callback?: (e: { type: string }) => void;
           }): { requestAccessToken(o?: { prompt?: string }): void };
           revoke(token: string, done?: () => void): void;
@@ -27,8 +27,10 @@ declare global {
 
 export const isConfigured = () => GOOGLE_CLIENT_ID.endsWith('.apps.googleusercontent.com');
 
-let token: { value: string; until: number } | null = null;
+let token: { value: string; until: number; scope: string } | null = null;
 export const hasToken = () => !!token && token.until > Date.now() + 60_000;
+/** その権限（カレンダー・Gmail など）をもらえているか。ログイン画面でチェックを外されることもある */
+export const hasScope = (s: string) => hasToken() && token!.scope.split(' ').includes(s);
 
 let gisLoading: Promise<void> | null = null;
 function loadGis(): Promise<void> {
@@ -54,7 +56,8 @@ export async function signIn(): Promise<void> {
       scope: SCOPES.join(' '),
       callback: (r) => {
         if (r.error || !r.access_token) return reject(new Error(r.error ?? 'ログインできませんでした'));
-        token = { value: r.access_token, until: Date.now() + (r.expires_in ?? 3600) * 1000 };
+        token = { value: r.access_token, until: Date.now() + (r.expires_in ?? 3600) * 1000, scope: r.scope ?? SCOPES.join(' ') };
+        for (const f of signInListeners) f();
         resolve();
       },
       error_callback: (e) => reject(new Error(e.type === 'popup_closed' ? 'ログインの画面が閉じられました' : 'ログインできませんでした')),
@@ -63,16 +66,20 @@ export async function signIn(): Promise<void> {
   });
 }
 
+const signInListeners: (() => void)[] = [];
+/** ログインできたときに知らせてほしい係（できごとの候補など）を登録する */
+export const onSignIn = (f: () => void) => { signInListeners.push(f); };
+
 export function signOut() {
   if (token) window.google?.accounts.oauth2.revoke(token.value);
   token = null;
 }
 
-async function api(url: string, init: RequestInit = {}): Promise<Response> {
+export async function api(url: string, init: RequestInit = {}): Promise<Response> {
   if (!hasToken()) throw new Error('ログインの期限が切れました。もう一度「同期」を押してください');
   const res = await fetch(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token!.value}` } });
   if (res.status === 401) { token = null; throw new Error('ログインの期限が切れました。もう一度「同期」を押してください'); }
-  if (!res.ok) throw new Error(`Googleとのやりとりに失敗しました（${res.status}）`);
+  if (!res.ok) throw Object.assign(new Error(`Googleとのやりとりに失敗しました（${res.status}）`), { status: res.status });
   return res;
 }
 

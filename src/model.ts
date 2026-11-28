@@ -81,8 +81,11 @@ export function attentionCount(items: TodoItem[], today: string): number {
 export interface EventItem {
   id: string;
   text: string;
-  src: 'manual';
+  /** どこから来たか：手書き／Googleカレンダー／Gmail（札は Calendar・Mail） */
+  src: EventSrc;
 }
+export type EventSrc = 'manual' | 'calendar' | 'mail';
+const SRCS: EventSrc[] = ['manual', 'calendar', 'mail'];
 
 /** 前の試作版の「質問と答え」。今は読み込むときに thoughts へまとめるだけ */
 export interface Talk {
@@ -140,7 +143,7 @@ export function emptyDay(date: string): Day {
 export function normalizeDay(raw: Partial<Day> & { date: string; talks?: Talk[] }): Day {
   return {
     date: raw.date,
-    events: (raw.events ?? []).filter((e) => (e as { src?: string }).src !== 'todo').map((e) => ({ id: e.id, text: e.text, src: 'manual' as const })),
+    events: (raw.events ?? []).filter((e) => (e as { src?: string }).src !== 'todo').map((e) => ({ id: e.id, text: e.text, src: SRCS.includes(e.src) ? e.src : 'manual' })),
     thoughts: raw.thoughts ?? (raw.talks ?? []).map((t) => t.a).join('\n'),
     photos: raw.photos ?? [],
     people: raw.people ?? [],

@@ -115,3 +115,10 @@ test('星：押した数まで点く、端の星をもう一度押すとその1�
   assert.equal(normalizeDay({ date: '2026-11-05', hearts: 9 }).hearts, 3);
   assert.equal(normalizeDay({ date: '2026-11-05' }).hearts, 0);
 });
+
+test('できごとの札（Calendar・Mail）は読み込み直しても残る。知らない札は手書き扱い', () => {
+  const d = normalizeDay({ date: '2026-11-06', events: [
+    { id: '1', text: '打ち合わせ', src: 'calendar' }, { id: '2', text: '見積もりの件', src: 'mail' }, { id: '3', text: '散歩', src: 'xxx' },
+  ] } as never);
+  assert.deepEqual(d.events.map((e) => e.src), ['calendar', 'mail', 'manual']);
+});

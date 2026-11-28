@@ -3,5 +3,15 @@
 // ※ クライアントシークレットはこのアプリでは使わない。ここにも書かない。
 export const GOOGLE_CLIENT_ID = '583569400344-oi0ad16c52maltss387k0kral9oco5fl.apps.googleusercontent.com';
 
-/** Google にお願いする権限。今はドライブの隠し部屋だけ（カレンダー・Gmail・フォトは後で足す） */
-export const SCOPES = ['https://www.googleapis.com/auth/drive.appdata'];
+/** Google にお願いする権限。どれも「見るだけ」か、このアプリ専用の場所だけ */
+export const SCOPE = {
+  /** ドライブの隠し部屋（同期） */
+  drive: 'https://www.googleapis.com/auth/drive.appdata',
+  /** カレンダーの予定を見るだけ */
+  calendar: 'https://www.googleapis.com/auth/calendar.events.readonly',
+  /** メールの件名・日時など（本文は見えない） */
+  gmail: 'https://www.googleapis.com/auth/gmail.metadata',
+  /** フォトは、選んだ写真だけ */
+  photos: 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly',
+} as const;
+export const SCOPES = Object.values(SCOPE);

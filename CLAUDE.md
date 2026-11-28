@@ -43,12 +43,20 @@ https://claude.ai/artifact/Kv2kx5UbprSzrF3ZHZxQvo にある。
 - クライアントIDは src/google-config.ts（Google Cloud プロジェクト watashi-no-kioku、組織なし、公開ステータスは「テスト」、テストユーザーは本人のみ。許可した住所は https://kimumitsu1224.github.io）。空にすると同期ボタンは出ない。
 - 確認はにせ物のドライブ（Playwright でつなぎ先を差し替え）＋ダミーデータで、2台のあいだで書く・消す・仕事の添付（6MBの大きいものも）が伝わることを確かめた。本物では 2026-11-28 に kimumitsu のスマホ（Android）と Mac の Chrome で同期できることを確認済み。各端末で開いたら最初に「Googleドライブと同期」を1回押す。
 
+## Google カレンダー・Gmail・フォト（2026-11-28 実装）
+- ログインは同期と同じ1回でまとめて（権限：drive.appdata／calendar.events.readonly／gmail.metadata／photospicker.mediaitems.readonly。どれも見るだけか専用の場所だけ）。ログイン画面でチェックを外された権限は黙って使わない。
+- 「今日のできごと」の下に、その日のカレンダーの予定と、その日に送ったメールの件名を「候補」として出す（点線のチップ）。タップしたものだけ日記に入り、札 Calendar／Mail が付く。自動では入れない（いらない予定まで入るのを避けるため。クロの判断、変えたければ言う）。入れたものは候補から消える。データは EventItem.src = 'calendar' | 'mail'。
+- Gmail は件名だけ見える権限(gmail.metadata)なので日付で検索できない決まりがある → 最近送ったメールを新しい順に最大100通見て拾う。さかのぼれるのは2週間まで。Re:/Fw: は取る。
+- 「ベストショット」の空き枠に「Googleフォトから」。Google の写真選び画面（Photos Picker）で1枚選ぶ → いつもの補正画面 → 保存。ログインがまだなら1回目はログインだけ、もう一度押すと開く（窓が2つ続けて開くとブラウザに止められるため）。
+- Google Cloud 側：Calendar API・Gmail API・Photos Picker API を有効に、「データアクセス」に上の3つの権限を追加。テストモードなので「確認されていないアプリ」の警告が出るが本人用なので進めてよい。
+- 確認はにせ物のGoogle（カレンダー・Gmail・写真選び）＋ダミーで（scratchpad の t-google.cjs）。
+
 ## 動きの軽さ（2026-11-28）
 - カレンダーのかくつき対策：カード(.sec)にすりガラスのぼかし(backdrop-filter)は付けない。ぼかしは上の帯と下のタブだけ。背景は background-attachment: fixed を使わず、body::before の固定層に描く。カレンダーは短いフェードで出す（動きを減らす設定なら出さない）。
 
 ## 段階
 1. 第1弾（済 2026-11-28）：日記4項目、ToDoタブ、仕事タブ、写真補正、端末内保存、バックアップ、カレンダー、星。UIはほぼこれで決まり（2026-11-28 kimumitsu）。
-2. 第2弾：Google カレンダー・Gmail（件名中心、範囲を絞る）、フォト Picker、ドライブ（appDataFolder）で同期、PWAとして公開（GitHub Pages など）、21時通知。Google Cloud の登録は kimumitsu の手作業が要る。
+2. 第2弾：Google カレンダー・Gmail（件名中心、範囲を絞る）、フォト Picker、ドライブ（appDataFolder）で同期、PWAとして公開（GitHub Pages など）— ここまで済 2026-11-28。残りは21時通知。Google Cloud の登録は kimumitsu の手作業が要る。
 3. 第3弾：クロの対話（Claude API）、本の PDF 書き出し。
 
 ## 置き場と公開（2026-11-28）
@@ -70,5 +78,6 @@ https://claude.ai/artifact/Kv2kx5UbprSzrF3ZHZxQvo にある。
 - src/work.ts 仕事タブ
 - src/backup.ts バックアップ
 - src/google-config.ts Google のクライアントIDと権限
+- src/google.ts カレンダー・Gmail の候補、Google フォトの写真選び
 - src/drive.ts Google ログインとドライブの読み書き
 - src/sync-plan.ts / src/sync.ts 同期の段取りと実行

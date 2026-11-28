@@ -1,0 +1,151 @@
+// Google カレンダー・Gmail・フォトから「その日のこと」を借りてくる係。
+//
+//   カレンダー … その日の予定のタイトル        → できごとの候補（札 Calendar）
+//   Gmail      … その日に送ったメールの件名    → できごとの候補（札 Mail）
+//   フォト     … Google の写真選び画面で選んだ1枚 → ベストショット
+//
+// どれも「見るだけ」。勝手に日記へは入れず、候補をタップしたものだけ入る。
+// 合鍵（ログイン）は drive.ts と共通。
+
+import { api, hasScope } from './drive.ts';
+import { SCOPE } from './google-config.ts';
+import { LIMITS } from './model.ts';
+
+export interface Suggestion { text: string; src: 'calendar' | 'mail' }
+
+const cut = (s: string) => [...s.trim().replace(/\s+/g, ' ')].slice(0, LIMITS.eventChars).join('');
+
+/** YYYY-MM-DD の 0時と翌日0時（この端末の時刻で） */
+function dayRange(date: string): [Date, Date] {
+  const [y, m, d] = date.split('-').map(Number);
+  return [new Date(y, m - 1, d), new Date(y, m - 1, d + 1)];
+}
+
+// ---------- カレンダー ----------
+
+async function calendarTitles(date: string): Promise<string[]> {
+  const [from, to] = dayRange(date);
+  const q = new URLSearchParams({
+    timeMin: from.toISOString(), timeMax: to.toISOString(),
+    singleEvents: 'true', orderBy: 'startTime', maxResults: '20',
+    fields: 'items(summary,status,start)',
+  });
+  const j = (await (await api(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`)).json()) as
+    { items?: { summary?: string; status?: string; start?: { date?: string; dateTime?: string } }[] };
+  return (j.items ?? [])
+    .filter((e) => e.status !== 'cancelled' && e.summary?.trim())
+    // 前の日から続く終日の予定（旅行など）は、始まりの日だけに出す
+    .filter((e) => !e.start?.date || e.start.date === date)
+    .map((e) => cut(e.summary!));
+}
+
+// ---------- Gmail（送ったメールの件名） ----------
+// 件名だけ見られる権限（gmail.metadata）は、日付で検索できない決まりがある。
+// なので「最近送ったメール」を新しい順に見て、その日のものを拾う。さかのぼれるのは2週間くらい。
+
+const MAIL_LOOKBACK_DAYS = 14;
+const mailCache = new Map<string, { at: number; subject: string }>(); // メールの番号 → 日時と件名
+
+async function mailMeta(id: string) {
+  const hit = mailCache.get(id);
+  if (hit) return hit;
+  const j = (await (await api(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=Subject&fields=internalDate,payload/headers`)).json()) as
+    { internalDate?: string; payload?: { headers?: { name: string; value: string }[] } };
+  const m = { at: Number(j.internalDate ?? 0), subject: j.payload?.headers?.find((x) => x.name.toLowerCase() === 'subject')?.value ?? '' };
+  mailCache.set(id, m);
+  return m;
+}
+
+async function sentSubjects(date: string): Promise<string[]> {
+  const [from, to] = dayRange(date);
+  if (Date.now() - from.getTime() > MAIL_LOOKBACK_DAYS * 86400_000) return [];
+  const out: string[] = [];
+  let pageToken = '';
+  // 新しい順に20通ずつ見て、その日より前まで来たらやめる（最大100通）
+  for (let page = 0; page < 5; page++) {
+    const q = new URLSearchParams({ labelIds: 'SENT', maxResults: '20' });
+    if (pageToken) q.set('pageToken', pageToken);
+    const j = (await (await api(`https://gmail.googleapis.com/gmail/v1/users/me/messages?${q}`)).json()) as
+      { messages?: { id: string }[]; nextPageToken?: string };
+    const metas = await Promise.all((j.messages ?? []).map((m) => mailMeta(m.id)));
+    for (const m of metas) {
+      if (m.at >= from.getTime() && m.at < to.getTime() && m.subject.trim()) out.push(cut(m.subject.replace(/^((re|fw|fwd)\s*[:：]\s*)+/i, '')));
+    }
+    const oldest = Math.min(...metas.map((m) => m.at));
+    if (!j.nextPageToken || !metas.length || oldest < from.getTime()) break;
+    pageToken = j.nextPageToken;
+  }
+  return out.reverse(); // 朝から順に
+}
+
+// ---------- 候補をまとめる ----------
+
+const cache = new Map<string, Promise<Suggestion[]>>();
+
+/** その日の候補（カレンダー → メールの順、同じ文は1つに）。権限がないものは黙って飛ばす */
+export function suggestionsFor(date: string): Promise<Suggestion[]> {
+  const key = `${date}|${hasScope(SCOPE.calendar)}|${hasScope(SCOPE.gmail)}`;
+  let p = cache.get(key);
+  if (!p) {
+    const quiet = <T,>(x: Promise<T[]>, what: string) => x.catch((e) => { console.warn(`${what}を読めませんでした`, e); return [] as T[]; });
+    p = Promise.all([
+      hasScope(SCOPE.calendar) ? quiet(calendarTitles(date), 'カレンダー') : [],
+      hasScope(SCOPE.gmail) ? quiet(sentSubjects(date), 'Gmail') : [],
+    ]).then(([cal, mail]) => {
+      const seen = new Set<string>();
+      const all: Suggestion[] = [...cal.map((text) => ({ text, src: 'calendar' as const })), ...mail.map((text) => ({ text, src: 'mail' as const }))];
+      return all.filter((s) => !seen.has(s.text) && seen.add(s.text));
+    });
+    cache.set(key, p);
+    // 今日の分は予定やメールが増えるので、5分たったら読み直す
+    setTimeout(() => cache.delete(key), 5 * 60_000);
+  }
+  return p;
+}
+
+// ---------- Google フォト（写真選び画面） ----------
+
+const PICKER = 'https://photospicker.googleapis.com/v1';
+
+/** 「1s」「5.5s」のような長さを ミリ秒に */
+const dur = (s: string | undefined, def: number) => (s ? Math.round(parseFloat(s) * 1000) : def);
+
+export const canPickPhotos = () => hasScope(SCOPE.photos);
+
+/**
+ * Google フォトの写真選び画面を開いて、選んだ1枚を受け取る。
+ * win には、ボタンを押した瞬間に開いておいた空の窓を渡す（あとから開くとブラウザに止められるため）。
+ * 選ばずに閉じたら null。
+ */
+export async function pickFromGooglePhotos(win: Window | null, onStatus: (msg: string) => void): Promise<Blob | null> {
+  const s = (await (await api(`${PICKER}/sessions`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pickingConfig: { maxItemCount: '1' } }),
+  })).json()) as { id: string; pickerUri: string; pollingConfig?: { pollInterval?: string; timeoutIn?: string } };
+  try {
+    const uri = `${s.pickerUri}/autoclose`; // 選んだら自動で閉じる
+    if (win && !win.closed) win.location.href = uri;
+    else if (!window.open(uri, '_blank')) throw new Error('Googleフォトの画面を開けませんでした（ポップアップを許可してください）');
+    onStatus('Googleフォトで1枚選んでください');
+    const every = Math.max(1000, dur(s.pollingConfig?.pollInterval, 3000));
+    const until = Date.now() + dur(s.pollingConfig?.timeoutIn, 10 * 60_000);
+    let closedAt = 0;
+    let picked = false;
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, every));
+      const st = (await (await api(`${PICKER}/sessions/${s.id}`)).json()) as { mediaItemsSet?: boolean };
+      if (st.mediaItemsSet) { picked = true; break; }
+      // 窓が閉じられて15秒たっても選ばれていなければ、やめたとみなす
+      if (win?.closed) { closedAt ||= Date.now(); if (Date.now() - closedAt > 15_000) break; }
+    }
+    if (!picked) return null;
+    onStatus('写真を受け取っています…');
+    const items = (await (await api(`${PICKER}/mediaItems?sessionId=${encodeURIComponent(s.id)}&pageSize=1`)).json()) as
+      { mediaItems?: { type?: string; mediaFile?: { baseUrl: string; mimeType?: string } }[] };
+    const item = items.mediaItems?.find((m) => m.type !== 'VIDEO' && m.mediaFile);
+    if (!item) return null;
+    // 長辺2048pxでもらう（補正したあと1600pxにして保存する）
+    return await (await api(`${item.mediaFile!.baseUrl}=w2048-h2048`)).blob();
+  } finally {
+    api(`${PICKER}/sessions/${s.id}`, { method: 'DELETE' }).catch(() => {});
+  }
+}

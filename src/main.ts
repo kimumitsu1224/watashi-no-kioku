@@ -10,6 +10,7 @@ import { exportBackup, importBackup } from './backup.ts';
 import { h, clear } from './dom.ts';
 import * as drive from './drive.ts';
 import * as sync from './sync.ts';
+import * as google from './google.ts';
 import { openCalendar, pickDate } from './calendar.ts';
 import { flushWork, isWorkOpen, loadWork, workTitle, workView } from './work.ts';
 
@@ -234,6 +235,8 @@ function delBtn(label: string, fn: () => void) {
 // ================= 日記 =================
 
 // 1. 今日のできごと（ToDoで済んだもの＋手で書いたもの）
+const SRC_TAG = { calendar: 'Calendar', mail: 'Mail' } as const;
+
 function secEvents() {
   const fromTodo = doneOn(todos, date);
   const items = [
@@ -246,13 +249,37 @@ function secEvents() {
       h('li', { class: 'event' },
         h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '・'),
         h('span', { class: 'event-text' }, e.text),
+        e.src !== 'manual' ? h('span', { class: 'from-todo' }, SRC_TAG[e.src]) : null,
         delBtn(e.text, () => commit({ ...day, events: day.events.filter((x) => x.id !== e.id) })))),
   ];
+  const suggest = h('div', { id: 'suggest', class: 'suggest', hidden: true });
+  fillSuggest(suggest);
   return section(1, '今日のできごと', '1行ずつ', 'sky',
     items.length ? h('ul', { class: 'events' }, ...items) : null,
+    suggest,
     adder('できごとを1行で', LIMITS.eventChars, (text) =>
       commit({ ...day, events: [...day.events, { id: uid(), text, src: 'manual' }] }), 'add-event'));
 }
+
+// カレンダーの予定・送ったメールの件名を、タップで入れられる候補として出す（まだ入れていないものだけ）
+async function fillSuggest(box: HTMLElement) {
+  if (!drive.hasToken()) return;
+  const forDate = date;
+  const list = await google.suggestionsFor(forDate);
+  if (forDate !== date || !box.isConnected) return;
+  const have = new Set(day.events.map((e) => e.text));
+  const rest = list.filter((s) => !have.has(s.text));
+  clear(box);
+  box.hidden = !rest.length;
+  for (const s of rest) {
+    box.append(h('button', { class: 'chip suggest-chip', onclick: () =>
+      commit({ ...day, events: [...day.events, { id: uid(), text: s.text, src: s.src }] }) },
+      h('span', { class: 'suggest-plus', 'aria-hidden': 'true' }, '＋'),
+      h('span', { class: 'suggest-text' }, s.text),
+      h('span', { class: 'from-todo' }, SRC_TAG[s.src])));
+  }
+}
+drive.onSignIn(() => { const b = document.getElementById('suggest'); if (b) fillSuggest(b); });
 
 // 2. 思うこと（その日に感じたことを自由に。打ったそばから保存）
 function secThoughts() {
@@ -290,13 +317,16 @@ function secPhotos() {
           h('button', { class: 'chip', onclick: () => pickPhoto(i) }, '差し替え'),
           h('button', { class: 'chip quiet', onclick: () => removePhoto(i) }, '外す'))));
     } else if (i === day.photos.length) {
-      slots.push(h('button', { class: 'shot empty-shot', onclick: () => pickPhoto(i) },
-        h('span', { class: 'plus' }, '＋'), h('span', {}, '写真を選ぶ')));
+      slots.push(h('div', { class: 'shot empty-wrap' },
+        h('button', { class: 'shot empty-shot', onclick: () => pickPhoto(i) },
+          h('span', { class: 'plus' }, '＋'), h('span', {}, '写真を選ぶ')),
+        drive.isConfigured() ? h('button', { class: 'chip gphoto', onclick: () => pickGooglePhoto(i) }, 'Googleフォトから') : null));
     } else {
       slots.push(h('div', { class: 'shot ghost', 'aria-hidden': 'true' }));
     }
   }
-  return section(3, 'ベストショット', '3枚まで', 'sun', h('div', { class: 'shots' }, ...slots));
+  return section(3, 'ベストショット', '3枚まで', 'sun', h('div', { class: 'shots' }, ...slots),
+    h('p', { id: 'photo-status', class: 'sync-status', 'aria-live': 'polite', hidden: true }));
 }
 
 async function photoUrl(id: string) {
@@ -324,6 +354,44 @@ function pickPhoto(slot: number) {
     if (old) await store.deletePhoto(old.id);
   };
   input.click();
+}
+
+function photoStatus(msg: string) {
+  const el = document.getElementById('photo-status');
+  if (el) { el.textContent = msg; el.hidden = !msg; }
+}
+
+let gphotoBusy = false;
+async function pickGooglePhoto(slot: number) {
+  if (gphotoBusy) return;
+  if (!google.canPickPhotos()) {
+    // まずログイン（窓が2つ続けて開くとブラウザに止められるので、選ぶのはもう一度押してから）
+    try { await drive.signIn(); } catch (e) { photoStatus((e as Error).message); return; }
+    photoStatus(google.canPickPhotos() ? 'ログインできました。もう一度「Googleフォトから」を押してください' : 'Googleフォトの許可がありません（ログインのときにチェックを入れてください）');
+    return;
+  }
+  gphotoBusy = true;
+  const win = window.open('', '_blank'); // 押した瞬間に窓だけ開けておく
+  const forDate = date;
+  try {
+    photoStatus('Googleフォトを開いています…');
+    const got = await google.pickFromGooglePhotos(win, photoStatus);
+    if (win && !win.closed) win.close();
+    photoStatus('');
+    if (!got || forDate !== date) return;
+    const blob = await openPhotoEditor(got);
+    if (!blob) return;
+    const id = uid();
+    await store.putPhoto(id, blob);
+    const photos = [...day.photos];
+    photos[slot] = { id };
+    commit({ ...day, photos });
+  } catch (e) {
+    if (win && !win.closed) win.close();
+    photoStatus((e as Error).message);
+  } finally {
+    gphotoBusy = false;
+  }
 }
 
 async function removePhoto(slot: number) {
