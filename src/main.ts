@@ -102,7 +102,7 @@ function render() {
   root.append(
     headerEl,
     tab === 'diary'
-      ? h('main', { class: 'sheet' }, secEvents(), secThoughts(), secPhotos(), secPeople(), diaryFooter())
+      ? swipeDays(h('main', { class: 'sheet' }, secPhotos(), secEvents(), secThoughts(), secPeople(), diaryFooter()))
       : tab === 'todo'
         ? h('main', { class: 'sheet' }, todoAdder(), ...todoLists())
         : h('main', { class: 'sheet' }, ...workView()),
@@ -216,10 +216,36 @@ function tabBar() {
 function section(no: number, title: string, hint: string, tone: string, ...body: (Node | null)[]) {
   return h('section', { class: `sec tone-${tone}`, id: `sec-${no}` },
     h('div', { class: 'sec-head' },
-      h('span', { class: 'sec-no' }, String(no)),
       h('h2', {}, title),
       h('span', { class: 'sec-hint' }, hint)),
     ...body);
+}
+
+/**
+ * 日記の画面を左右にスワイプして日を変える（左へはらう＝次の日、右へはらう＝前の日）。
+ * 字を打っている欄・星の上から始めたときと、縦にスクロールしているときは反応しない。
+ */
+let swipeDir = 0;
+function swipeDays(el: HTMLElement) {
+  let x0 = 0, y0 = 0, t0 = 0, on = false;
+  el.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    const tg = e.target as HTMLElement;
+    // 字を打っている最中の欄の上では反応しない（文字を選ぶ動きとまぎれるため）
+    on = e.touches.length === 1 && !tg.closest('.heart, .ed-sheet') && !(tg.matches('input, textarea') && tg === document.activeElement);
+    x0 = t.clientX; y0 = t.clientY; t0 = Date.now();
+  }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    if (!on) return;
+    on = false;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - x0, dy = t.clientY - y0;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.5 || Date.now() - t0 > 700) return;
+    swipeDir = dx < 0 ? 1 : -1;
+    load(addDays(date, swipeDir));
+  }, { passive: true });
+  if (swipeDir) { el.classList.add(swipeDir > 0 ? 'slide-next' : 'slide-prev'); swipeDir = 0; }
+  return el;
 }
 
 /** 1行入力して Enter / ＋ で足す小さなフォーム */
@@ -430,7 +456,7 @@ function secPeople() {
     cards = await store.allPeople();
   };
   const flip = (p: Person) => commit({ ...day, people: day.people.map((x) => (x.id === p.id ? { ...x, kind: x.kind === 'work' ? 'private' : 'work' } : x)) });
-  return section(4, '誰と', '名前とひとこと', 'aqua',
+  return section(4, '今日はだれと', '名前とひとこと', 'aqua',
     day.people.length
       ? h('ul', { class: 'people' }, ...day.people.map((p) =>
           h('li', { class: 'person' },
