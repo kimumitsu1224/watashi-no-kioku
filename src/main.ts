@@ -1,0 +1,481 @@
+import './style.css';
+import {
+  type Day, type DueType, type Kind, type Person, type TodoItem, LIMITS, HINTS,
+  addDays, attentionCount, tapHeart, normalizeDay, dayLabel, daysLeft, doneOn, emptyDay, groupTodos, isEmpty, setDone,
+  streak, charCount, uid, weekdayJa, ymd,
+} from './model.ts';
+import * as store from './store.ts';
+import { openPhotoEditor } from './editor-ui.ts';
+import { exportBackup, importBackup } from './backup.ts';
+import { h, clear } from './dom.ts';
+import { openCalendar, pickDate } from './calendar.ts';
+import { flushWork, isWorkOpen, loadWork, workTitle, workView } from './work.ts';
+
+type Tab = 'diary' | 'todo' | 'work';
+const tabFromHash = (): Tab => (location.hash === '#todo' ? 'todo' : location.hash === '#work' ? 'work' : 'diary');
+
+// ---- 状態 ----
+let today = ymd(new Date());
+let tab: Tab = tabFromHash();
+let date = today;
+let day: Day = emptyDay(date);
+let saved = false;
+let dates: string[] = [];
+let cards: store.PersonCard[] = [];
+let todos: TodoItem[] = [];
+let showDone = false;
+// ToDo入力欄の選択は、続けて何件も書けるように覚えておく
+let newDue: DueType = 'on';
+let newDate = today;
+let newText = '';
+const photoUrls = new Map<string, string>();
+
+const root = document.getElementById('app')!;
+
+// ---- 日記の保存（入力のたびに少し待ってからまとめて保存） ----
+let saveTimer: number | undefined;
+function commit(next: Day) {
+  day = { ...next, updatedAt: Date.now() };
+  render();
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(persist, 350);
+}
+async function persist() {
+  saveTimer = undefined;
+  const d = day;
+  if (isEmpty(d)) {
+    if (saved) { await store.deleteDay(d.date); saved = false; }
+  } else {
+    await store.putDay(d);
+    saved = true;
+  }
+  dates = await store.allDates();
+  // 保存のあとは「続けて◯日」の数字だけ書き換える（帯ごと作り直すと、押している最中の星が消えてしまう）
+  const st = headerEl?.querySelector('.streak');
+  if (tab === 'diary' && st) { const n = streak(dates, today); st.textContent = n > 0 ? `続けて ${n}日` : '今日から1日目'; }
+}
+
+// ---- ToDo の保存（1件ずつすぐ保存） ----
+async function saveTodo(t: TodoItem) {
+  todos = todos.some((x) => x.id === t.id) ? todos.map((x) => (x.id === t.id ? t : x)) : [...todos, t];
+  render();
+  await store.putTodo(t);
+}
+async function removeTodo(id: string) {
+  todos = todos.filter((x) => x.id !== id);
+  render();
+  await store.deleteTodo(id);
+}
+
+// ---- 日付を開く ----
+async function load(d: string) {
+  if (saveTimer !== undefined) { clearTimeout(saveTimer); await persist(); }
+  date = d;
+  const existing = await store.getDay(d);
+  saved = !!existing;
+  day = existing ?? emptyDay(d);
+  [dates, cards, todos] = await Promise.all([store.allDates(), store.allPeople(), store.allTodos()]);
+  await loadWork(render);
+  render();
+  window.scrollTo({ top: 0 });
+}
+const hash = (s: string) => [...s].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7);
+
+function switchTab(t: Tab) {
+  tab = t;
+  flushWork();
+  history.replaceState(null, '', `#${t}`);
+  render();
+  window.scrollTo({ top: 0 });
+}
+
+// ---- 画面 ----
+let headerEl: HTMLElement;
+function render() {
+  const keepFocus = document.activeElement?.id;
+  clear(root);
+  headerEl = h('header', { class: 'top' });
+  root.append(
+    headerEl,
+    tab === 'diary'
+      ? h('main', { class: 'sheet' }, secEvents(), secThoughts(), secPhotos(), secPeople(), diaryFooter())
+      : tab === 'todo'
+        ? h('main', { class: 'sheet' }, todoAdder(), ...todoLists())
+        : h('main', { class: 'sheet' }, ...workView()),
+    tabBar(),
+  );
+  renderHeader();
+  if (keepFocus) document.getElementById(keepFocus)?.focus();
+}
+
+function renderHeader() {
+  if (!headerEl) return;
+  clear(headerEl);
+  if (tab === 'work') {
+    const w = workTitle();
+    headerEl.append(
+      h('div', { class: 'brand' },
+        h('span', { class: 'brand-name' }, 'わたしのきおく'),
+        h('span', { class: 'streak' }, w.sub)),
+      h('h1', { class: isWorkOpen() ? 'page-title small' : 'page-title' }, w.title));
+    return;
+  }
+  if (tab === 'todo') {
+    const n = attentionCount(todos, today);
+    headerEl.append(
+      h('div', { class: 'brand' },
+        h('span', { class: 'brand-name' }, 'わたしのきおく'),
+        h('span', { class: 'streak' }, n ? `今日まで ${n}件` : '今日の分はなし')),
+      h('h1', { class: 'page-title' }, 'ToDo'));
+    return;
+  }
+  const [y, m, d] = date.split('-').map(Number);
+  const n = streak(dates, today);
+  headerEl.append(
+    h('div', { class: 'brand' },
+      h('span', { class: 'brand-name' }, 'わたしのきおく'),
+      h('span', { class: 'brand-right' },
+        date !== today ? h('button', { class: 'chip', onclick: () => load(today) }, '今日へ') : null,
+        h('span', { class: 'streak', title: '今日か昨日まで、毎日書いた日数' }, n > 0 ? `続けて ${n}日` : '今日から1日目'))),
+    h('nav', { class: 'datenav' },
+      h('button', { class: 'nav-btn', 'aria-label': '前の日', onclick: () => load(addDays(date, -1)) }, '‹'),
+      h('button', { class: 'date-label', 'aria-label': 'カレンダーを開いて日付を選ぶ', onclick: showCalendar },
+        h('span', { class: 'date-main' }, `${m}月${d}日`),
+        h('span', { class: 'date-sub' }, `${y} · ${weekdayJa(date)}曜日 ▾`)),
+      starGroup(),
+      h('button', { class: 'nav-btn', 'aria-label': '次の日', onclick: () => load(addDays(date, 1)) }, '›')));
+}
+
+// 星：押したらその場で色だけ変える（画面全体を作り直さないので、続けて押しても取りこぼさない）
+function starGroup() {
+  const group = h('div', { class: 'hearts', role: 'group' });
+  // スマホによっては1回のタップが「指を離した」と「クリック」の2回分届く。
+  // 同じ星に0.45秒以内に来た2回目は、同じタップの重複として捨てる。
+  let last = { i: 0, t: 0 };
+  const tap = (i: number) => {
+    const now = Date.now();
+    if (last.i === i && now - last.t < 450) return;
+    last = { i, t: now };
+    day = { ...day, hearts: tapHeart(day.hearts, i), updatedAt: Date.now() };
+    paint();
+    clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(persist, 350);
+  };
+  // 指で押したときは「離した瞬間」に反応する。ふつうの click は、指が少しずれたり
+  // 押す時間が短いとスマホが「スクロールかも」と判断して捨ててしまうことがあるため。
+  const stars = [1, 2, 3].map((i) => {
+    const b = h('button', { type: 'button', class: 'heart', 'aria-label': `星${i}つ`,
+      // click も受ける（キーボードや、指を離した合図が来ない端末のため）。重複は tap() が捨てる
+      onclick: () => tap(i) }, '★');
+    let start: { x: number; y: number; id: number } | null = null;
+    b.addEventListener('pointerdown', (e) => { start = { x: e.clientX, y: e.clientY, id: e.pointerId }; });
+    b.addEventListener('pointercancel', () => { start = null; });
+    b.addEventListener('pointerup', (e) => {
+      if (!start || start.id !== e.pointerId) return;
+      const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+      start = null;
+      if (moved < 24) {
+        e.preventDefault();
+        tap(i);
+      }
+    });
+    return b;
+  });
+  const paint = () => {
+    stars.forEach((b, k) => { b.classList.toggle('on', k < day.hearts); b.setAttribute('aria-pressed', String(k < day.hearts)); });
+    group.setAttribute('aria-label', `よかった日の星 ${day.hearts}つ`);
+  };
+  paint();
+  group.append(...stars);
+  return group;
+}
+
+async function showCalendar() {
+  if (saveTimer !== undefined) { clearTimeout(saveTimer); await persist(); }
+  const all = await store.allDays();
+  openCalendar({ current: date, today, days: all.map(normalizeDay), onPick: load });
+}
+
+function tabBar() {
+  const n = attentionCount(todos, today);
+  const btn = (t: Tab, icon: string, label: string, badge?: number) =>
+    h('button', { class: tab === t ? 'tab on' : 'tab', 'aria-current': tab === t ? 'page' : null, onclick: () => switchTab(t) },
+      h('span', { class: 'tab-icon', 'aria-hidden': 'true' }, icon),
+      h('span', {}, label),
+      badge ? h('span', { class: 'badge', 'aria-label': `今日まで${badge}件` }, String(badge)) : null);
+  return h('nav', { class: 'tabbar', 'aria-label': '画面の切り替え' },
+    btn('diary', '✎', '日記'),
+    btn('todo', '☑', 'ToDo', n),
+    btn('work', '▤', '仕事'));
+}
+
+function section(no: number, title: string, hint: string, tone: string, ...body: (Node | null)[]) {
+  return h('section', { class: `sec tone-${tone}`, id: `sec-${no}` },
+    h('div', { class: 'sec-head' },
+      h('span', { class: 'sec-no' }, String(no)),
+      h('h2', {}, title),
+      h('span', { class: 'sec-hint' }, hint)),
+    ...body);
+}
+
+/** 1行入力して Enter / ＋ で足す小さなフォーム */
+function adder(placeholder: string, max: number, onAdd: (text: string) => void, id: string) {
+  const input = h('input', { id, type: 'text', placeholder, maxlength: String(max), enterkeyhint: 'done', autocomplete: 'off' }) as HTMLInputElement;
+  return h('form', { class: 'adder', onsubmit: (e: Event) => { e.preventDefault(); const v = input.value.trim(); if (v) onAdd(v); } },
+    input, h('button', { type: 'submit', class: 'add-btn', 'aria-label': '追加' }, '＋'));
+}
+
+function delBtn(label: string, fn: () => void) {
+  return h('button', { class: 'del', 'aria-label': `${label}を消す`, onclick: fn }, '×');
+}
+
+// ================= 日記 =================
+
+// 1. 今日のできごと（ToDoで済んだもの＋手で書いたもの）
+function secEvents() {
+  const fromTodo = doneOn(todos, date);
+  const items = [
+    ...fromTodo.map((t) =>
+      h('li', { class: 'event todo-done' },
+        h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '✓'),
+        h('span', { class: 'event-text' }, t.text),
+        h('span', { class: 'from-todo', title: 'ToDoでチェックを外すと消えます' }, 'ToDo'))),
+    ...day.events.map((e) =>
+      h('li', { class: 'event' },
+        h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '・'),
+        h('span', { class: 'event-text' }, e.text),
+        delBtn(e.text, () => commit({ ...day, events: day.events.filter((x) => x.id !== e.id) })))),
+  ];
+  return section(1, '今日のできごと', '1行ずつ', 'sky',
+    items.length ? h('ul', { class: 'events' }, ...items) : null,
+    adder('できごとを1行で', LIMITS.eventChars, (text) =>
+      commit({ ...day, events: [...day.events, { id: uid(), text, src: 'manual' }] }), 'add-event'));
+}
+
+// 2. 思うこと（その日に感じたことを自由に。打ったそばから保存）
+function secThoughts() {
+  const input = h('textarea', { id: 'thoughts', rows: '4',
+    placeholder: HINTS[Math.abs(hash(date)) % HINTS.length], 'aria-label': '思うこと' }) as HTMLTextAreaElement;
+  input.value = day.thoughts;
+  // 入力しているあいだだけ、文字数をすみっこに出す
+  const count = h('p', { class: 'char-count', 'aria-live': 'polite', hidden: true });
+  const grow = () => { input.style.height = 'auto'; input.style.height = `${input.scrollHeight}px`; };
+  input.addEventListener('input', () => {
+    count.hidden = false;
+    count.textContent = `${charCount(input.value)}字`;
+    grow();
+    // 画面は作り直さず（打っている字が消えないように）、中身だけ覚えて少し後に保存
+    day = { ...day, thoughts: input.value, updatedAt: Date.now() };
+    clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(persist, 500);
+  });
+  input.addEventListener('focus', () => { if (input.value) { count.hidden = false; count.textContent = `${charCount(input.value)}字`; } });
+  input.addEventListener('blur', () => { count.hidden = true; });
+  requestAnimationFrame(grow);
+  return section(2, '思うこと', '', 'pink', input, count);
+}
+
+// 3. ベストショット
+function secPhotos() {
+  const slots: Node[] = [];
+  for (let i = 0; i < LIMITS.photos; i++) {
+    const p = day.photos[i];
+    if (p) {
+      const img = h('img', { alt: `ベストショット${i + 1}`, loading: 'lazy' }) as HTMLImageElement;
+      photoUrl(p.id).then((u) => { if (u) img.src = u; });
+      slots.push(h('figure', { class: 'shot' }, img,
+        h('div', { class: 'shot-actions' },
+          h('button', { class: 'chip', onclick: () => pickPhoto(i) }, '差し替え'),
+          h('button', { class: 'chip quiet', onclick: () => removePhoto(i) }, '外す'))));
+    } else if (i === day.photos.length) {
+      slots.push(h('button', { class: 'shot empty-shot', onclick: () => pickPhoto(i) },
+        h('span', { class: 'plus' }, '＋'), h('span', {}, '写真を選ぶ')));
+    } else {
+      slots.push(h('div', { class: 'shot ghost', 'aria-hidden': 'true' }));
+    }
+  }
+  return section(3, 'ベストショット', '3枚まで', 'sun', h('div', { class: 'shots' }, ...slots));
+}
+
+async function photoUrl(id: string) {
+  if (photoUrls.has(id)) return photoUrls.get(id)!;
+  const b = await store.getPhoto(id);
+  if (!b) return null;
+  const u = URL.createObjectURL(b);
+  photoUrls.set(id, u);
+  return u;
+}
+
+function pickPhoto(slot: number) {
+  const input = h('input', { type: 'file', accept: 'image/*' }) as HTMLInputElement;
+  input.onchange = async () => {
+    const f = input.files?.[0];
+    if (!f) return;
+    const blob = await openPhotoEditor(f);
+    if (!blob) return;
+    const id = uid();
+    await store.putPhoto(id, blob);
+    const old = day.photos[slot];
+    const photos = [...day.photos];
+    photos[slot] = { id };
+    commit({ ...day, photos });
+    if (old) await store.deletePhoto(old.id);
+  };
+  input.click();
+}
+
+async function removePhoto(slot: number) {
+  const old = day.photos[slot];
+  commit({ ...day, photos: day.photos.filter((_, i) => i !== slot) });
+  if (old) await store.deletePhoto(old.id);
+}
+
+// 4. 誰と
+function secPeople() {
+  let kind: Kind = 'private';
+  const nameIn = h('input', { id: 'p-name', type: 'text', placeholder: '名前', maxlength: '20', list: 'people-list', autocomplete: 'off' }) as HTMLInputElement;
+  const descIn = h('input', { id: 'p-desc', type: 'text', placeholder: 'どんな人（ひとこと）', maxlength: String(LIMITS.descChars), autocomplete: 'off' }) as HTMLInputElement;
+  const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': '仕事かプライベートか' });
+  const paintSeg = () => {
+    clear(seg);
+    (['work', 'private'] as Kind[]).forEach((k) =>
+      seg.append(h('button', { type: 'button', role: 'radio', 'aria-checked': String(kind === k), class: kind === k ? `on ${k}` : k, onclick: () => { kind = k; paintSeg(); } }, k === 'work' ? '仕事' : 'プライベート')));
+  };
+  paintSeg();
+  nameIn.addEventListener('change', () => {
+    const c = cards.find((x) => x.name === nameIn.value.trim());
+    if (c) { if (!descIn.value) descIn.value = c.desc; kind = c.kind; paintSeg(); }
+  });
+  const add = async () => {
+    const name = nameIn.value.trim();
+    if (!name) { nameIn.focus(); return; }
+    const p: Person = { id: uid(), name, desc: descIn.value.trim(), kind };
+    commit({ ...day, people: [...day.people, p] });
+    await store.putPersonCard({ name, desc: p.desc, kind, lastSeen: date });
+    cards = await store.allPeople();
+  };
+  const flip = (p: Person) => commit({ ...day, people: day.people.map((x) => (x.id === p.id ? { ...x, kind: x.kind === 'work' ? 'private' : 'work' } : x)) });
+  return section(4, '誰と', '名前とひとこと', 'aqua',
+    day.people.length
+      ? h('ul', { class: 'people' }, ...day.people.map((p) =>
+          h('li', { class: 'person' },
+            h('button', { class: `kind ${p.kind}`, title: 'タップで切り替え', onclick: () => flip(p) }, p.kind === 'work' ? '仕事' : 'プライベート'),
+            h('span', { class: 'p-name' }, p.name),
+            h('span', { class: 'p-desc' }, p.desc),
+            delBtn(p.name, () => commit({ ...day, people: day.people.filter((x) => x.id !== p.id) })))))
+      : null,
+    h('form', { class: 'person-form', onsubmit: (e: Event) => { e.preventDefault(); add(); } },
+      nameIn, descIn, h('div', { class: 'pf-row' }, seg, h('button', { type: 'submit', class: 'send' }, '追加'))),
+    h('datalist', { id: 'people-list' }, ...cards.map((c) => h('option', { value: c.name }))));
+}
+
+function diaryFooter() {
+  const status = h('p', { class: 'foot-status', role: 'status' });
+  const fileIn = h('input', { type: 'file', accept: 'application/json,.json', hidden: true }) as HTMLInputElement;
+  fileIn.onchange = async () => {
+    const f = fileIn.files?.[0];
+    if (!f) return;
+    try {
+      const n = await importBackup(f);
+      status.textContent = `${n}日分を読み込みました。`;
+      await load(date);
+    } catch (e) {
+      status.textContent = `読み込めませんでした：${(e as Error).message}`;
+    }
+  };
+  return h('footer', { class: 'foot' },
+    h('p', {}, '入力は自動で保存されます。保存先はこの端末の中だけです。'),
+    h('div', { class: 'foot-actions' },
+      h('button', { class: 'chip', onclick: async () => { status.textContent = await exportBackup(); } }, 'バックアップを書き出す'),
+      h('button', { class: 'chip quiet', onclick: () => fileIn.click() }, 'バックアップから戻す'),
+      fileIn),
+    status);
+}
+
+// ================= ToDo =================
+
+function todoAdder() {
+  const text = h('input', { id: 'todo-text', type: 'text', placeholder: 'やることを短く', maxlength: String(LIMITS.todoChars), autocomplete: 'off', enterkeyhint: 'done' }) as HTMLInputElement;
+  text.value = newText;
+  text.addEventListener('input', () => { newText = text.value; });
+  const seg = h('div', { class: 'seg due-seg', role: 'radiogroup', 'aria-label': 'やる日か期限か' },
+    ...(['on', 'by'] as DueType[]).map((k) =>
+      h('button', { type: 'button', role: 'radio', 'aria-checked': String(newDue === k), class: newDue === k ? `on due-${k}` : `due-${k}`, onclick: () => { newDue = k; render(); } },
+        k === 'on' ? 'この日にやる' : 'この日までに')));
+  const quick = (label: string, d: string) =>
+    h('button', { type: 'button', class: newDate === d ? 'chip on' : 'chip quiet', onclick: () => { newDate = d; render(); } }, label);
+  const add = () => {
+    const v = text.value.trim();
+    if (!v) { text.focus(); return; }
+    newText = '';
+    saveTodo({ id: uid(), text: v, dueType: newDue, date: newDate, done: false, createdAt: Date.now() });
+    requestAnimationFrame(() => { const el = document.getElementById('todo-text') as HTMLInputElement | null; if (el) { el.value = ''; el.focus(); } });
+  };
+  // 順番：やること → いつ（今日・明日・明後日・日付）→ その日にやるか、その日までか
+  const quickDays = [today, addDays(today, 1), addDays(today, 2)];
+  const other = !quickDays.includes(newDate);
+  return h('form', { class: 'sec tone-sky todo-form', onsubmit: (e: Event) => { e.preventDefault(); add(); } },
+    h('div', { class: 'adder' }, text, h('button', { type: 'submit', class: 'add-btn', 'aria-label': '追加' }, '＋')),
+    h('div', { class: 'when' },
+      quick('今日', quickDays[0]), quick('明日', quickDays[1]), quick('明後日', quickDays[2]),
+      h('button', { type: 'button', id: 'todo-date', class: other ? 'chip on date-pick' : 'chip quiet date-pick',
+        onclick: () => pickDate({ current: newDate, today, onPick: (d) => { newDate = d; render(); } }) },
+        other ? dayLabel(newDate, today) : '日付')),
+    seg);
+}
+
+function todoRow(t: TodoItem, showDate: 'label' | 'left') {
+  const left = daysLeft(t.date, today);
+  const meta = showDate === 'label'
+    ? dayLabel(t.date, today)
+    : left < 0 ? `${-left}日すぎ` : left === 0 ? '今日まで' : `あと${left}日`;
+  const urgent = t.date <= today && !t.done;
+  return h('li', { class: `todo${t.done ? ' done' : ''}` },
+    h('label', { class: 'check' },
+      h('input', { type: 'checkbox', checked: t.done, onchange: () => saveTodo(setDone(t, !t.done, today)) }),
+      h('span', { class: 'box', 'aria-hidden': 'true' }),
+      h('span', { class: 'todo-text' }, t.text)),
+    h('span', { class: `due-tag due-${t.dueType}${urgent ? ' urgent' : ''}` }, t.done ? `${dayLabel(t.doneAt ?? t.date, today)}済み` : meta),
+    delBtn(t.text, () => removeTodo(t.id)));
+}
+
+function todoLists() {
+  const g = groupTodos(todos, today);
+  const block = (title: string, cls: string, note: string, items: TodoItem[], mode: 'label' | 'left') =>
+    h('section', { class: `sec todo-block ${cls}` },
+      h('div', { class: 'sec-head' }, h('h2', {}, title), h('span', { class: 'sec-hint' }, note)),
+      items.length ? h('ul', { class: 'todos' }, ...items.map((t) => todoRow(t, mode))) : h('p', { class: 'empty' }, 'なし'));
+  const out: Node[] = [];
+  if (g.late.length) out.push(block('期限すぎ', 'tone-coral', '日にちを過ぎたもの', g.late, 'left'));
+  out.push(block('この日にやる', 'tone-sky', '日付順', g.on, 'label'));
+  out.push(block('この日までに', 'tone-pink', '期限の近い順', g.by, 'left'));
+  out.push(h('section', { class: 'sec todo-block tone-aqua' },
+    h('button', { class: 'sec-head toggle', 'aria-expanded': String(showDone), onclick: () => { showDone = !showDone; render(); } },
+      h('h2', {}, `済み（${g.done.length}）`),
+      h('span', { class: 'sec-hint' }, showDone ? 'たたむ' : '1週間分を見る')),
+    showDone && g.done.length ? h('ul', { class: 'todos' }, ...g.done.map((t) => todoRow(t, 'label'))) : null,
+    h('p', { class: 'soon' }, 'チェックした日の日記の「今日のできごと」に入ります。')));
+  return out;
+}
+
+// ---- 起動 ----
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  const t = ymd(new Date());
+  if (t !== today) {
+    const wasToday = date === today;
+    if (newDate < t) newDate = t;
+    today = t;
+    if (wasToday) load(t); else render();
+  }
+});
+window.addEventListener('pagehide', () => { if (saveTimer !== undefined) persist(); flushWork(); });
+window.addEventListener('hashchange', () => { const t = tabFromHash(); if (t !== tab) { tab = t; render(); } });
+
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.endsWith('claudeusercontent.com')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+store.askPersist();
+load(today).catch((e) => {
+  root.textContent = `日記帳を開けませんでした（${(e as Error).message}）。ブラウザのプライベートモードでは保存できないことがあります。`;
+});

@@ -1,0 +1,10 @@
+{
+  "name": "わたしのきおく",
+  "short_name": "わたしのきおく",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#cfdcea",
+  "theme_color": "#cfdcea",
+  "lang": "ja",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
