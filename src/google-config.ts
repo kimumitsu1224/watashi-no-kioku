@@ -7,8 +7,8 @@ export const GOOGLE_CLIENT_ID = '583569400344-oi0ad16c52maltss387k0kral9oco5fl.a
 export const SCOPE = {
   /** ドライブの隠し部屋（同期） */
   drive: 'https://www.googleapis.com/auth/drive.appdata',
-  /** カレンダーの予定を見るだけ */
-  calendar: 'https://www.googleapis.com/auth/calendar.events.readonly',
+  /** カレンダーの予定を見る＋ToDoを予定として書き込む（2026-11-29 見るだけから広げた） */
+  calendar: 'https://www.googleapis.com/auth/calendar.events',
   /** メールの件名・日時など（本文は見えない） */
   gmail: 'https://www.googleapis.com/auth/gmail.metadata',
   /** フォトは、選んだ写真だけ */

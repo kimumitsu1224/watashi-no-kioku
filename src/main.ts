@@ -12,6 +12,7 @@ import * as drive from './drive.ts';
 import * as sync from './sync.ts';
 import * as google from './google.ts';
 import * as notify from './notify.ts';
+import { SCOPES } from './google-config.ts';
 import { openCalendar, pickDate } from './calendar.ts';
 import { flushWork, isWorkOpen, loadWork, workTitle, workView } from './work.ts';
 
@@ -529,10 +530,15 @@ function notifyBox() {
 let syncMsg = '';
 let syncTimer: number | undefined;
 
+let reloginTried = false;
 async function runSync(interactive: boolean) {
   try {
-    if (!drive.hasToken()) {
+    // 合鍵がないとき、または前の合鍵に新しく足した権限（ToDo→カレンダーなど）が入っていないときは、
+    // ボタンを押したときだけログインし直す（1回開いているあいだに1度だけ。チェックを外した人を何度も呼ばない）
+    const needScopes = interactive && drive.hasToken() && !reloginTried && !SCOPES.every(drive.hasScope);
+    if (!drive.hasToken() || needScopes) {
       if (!interactive) return;
+      reloginTried = true;
       syncMsg = 'ログイン中…'; paintSync();
       await drive.signIn();
     }
@@ -541,6 +547,9 @@ async function runSync(interactive: boolean) {
     const t = new Date();
     syncMsg = `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')} に同期しました` + (r.up + r.down + r.removed ? `（送る${r.up}・受け取る${r.down}・消す${r.removed}）` : '');
     await store.setMeta('everSynced', true);
+    // ToDo を Google カレンダーにも伝える（失敗しても同期の結果はそのまま見せる）
+    try { await google.pushTodosToCalendar(await store.allTodos()); }
+    catch (e) { console.warn('ToDoをカレンダーに入れられませんでした', e); syncMsg += '（ToDoをカレンダーに入れられませんでした）'; }
     // 受け取ったものがあれば画面を読み直す（字を打っている最中は邪魔しない）
     const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
     if (r.down + r.removed > 0 && !typing) await load(date, { keepScroll: true });

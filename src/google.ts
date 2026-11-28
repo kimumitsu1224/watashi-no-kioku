@@ -9,7 +9,8 @@
 
 import { api, hasScope } from './drive.ts';
 import { SCOPE } from './google-config.ts';
-import { LIMITS } from './model.ts';
+import { LIMITS, type TodoItem } from './model.ts';
+import * as store from './store.ts';
 
 export interface Suggestion { text: string; src: 'calendar' | 'mail' }
 
@@ -30,17 +31,89 @@ async function calendarTitles(date: string): Promise<string[]> {
   const q = new URLSearchParams({
     timeMin: from.toISOString(), timeMax: to.toISOString(),
     singleEvents: 'true', orderBy: 'startTime', maxResults: '20',
-    fields: 'items(summary,status,start)',
+    fields: 'items(summary,status,start,extendedProperties)',
   });
   const j = (await (await api(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`)).json()) as
-    { items?: { summary?: string; status?: string; start?: { date?: string; dateTime?: string } }[] };
+    { items?: { summary?: string; status?: string; start?: { date?: string; dateTime?: string }; extendedProperties?: { private?: Record<string, string> } }[] };
   return (j.items ?? [])
     .filter((e) => e.status !== 'cancelled' && e.summary?.trim())
     // 23時の「日記書こう！」の呼びかけ用の予定は、できごとではないので出さない
     .filter((e) => !REMINDER.test(e.summary!))
+    // このアプリが入れたToDoの予定は、ToDoのほうから「できごと」に出るので候補にしない
+    .filter((e) => !e.extendedProperties?.private?.kioku)
     // 前の日から続く終日の予定（旅行など）は、始まりの日だけに出す
     .filter((e) => !e.start?.date || e.start.date === date)
     .map((e) => cut(e.summary!));
+}
+
+// ---------- ToDo → カレンダー（2026-11-29 kimumitsu の決定） ----------
+// ToDo はぜんぶ 10:30〜10:45 の予定として入れる（終日の予定は表示が大きくてうるさいため）。
+//   この日にやる → その日の 10:30「やること」
+//   この日までに → 締切日の 10:30「〆 やること」
+//   チェックしたら「✓ やること」に変える。ToDo を消したら予定も消す。
+// 予定の番号は ToDo の番号から決まった形で作る（kioku＋16進）。2台から同時に入れても1つにまとまる。
+// どこまで伝えたかは、この端末の meta（calPushed：ToDo番号 → 伝えた中身）に控える。
+
+const CAL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Tokyo';
+
+export const todoEventId = (todoId: string) =>
+  'kioku' + [...new TextEncoder().encode(todoId)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+export function todoEventBody(t: TodoItem) {
+  const title = `${t.done ? '✓ ' : ''}${t.dueType === 'by' ? '〆 ' : ''}${t.text}`;
+  return {
+    summary: title,
+    description: 'わたしのきおく のToDo',
+    start: { dateTime: `${t.date}T10:30:00`, timeZone: TZ },
+    end: { dateTime: `${t.date}T10:45:00`, timeZone: TZ },
+    status: 'confirmed',
+    extendedProperties: { private: { kioku: 'todo', todoId: t.id } },
+  };
+}
+
+let pushing: Promise<number> | null = null;
+/** ToDo をカレンダーにそろえる。書き込みの権限がなければ何もしない。変えた件数を返す */
+export function pushTodosToCalendar(todos: TodoItem[]): Promise<number> {
+  if (!hasScope(SCOPE.calendar)) return Promise.resolve(0);
+  pushing ??= doPush(todos).finally(() => { pushing = null; });
+  return pushing;
+}
+
+async function doPush(todos: TodoItem[]): Promise<number> {
+  const pushed = { ...((await store.getMeta<Record<string, string>>('calPushed')) ?? {}) };
+  let n = 0;
+  const save = () => store.setMeta('calPushed', pushed);
+  try {
+    for (const t of todos) {
+      const body = todoEventBody(t);
+      const sig = JSON.stringify([body.summary, t.date]);
+      if (pushed[t.id] === sig) continue;
+      // 前から済みだったToDo（カレンダーに入れる前のもの）は、いまさら入れない
+      if (t.done && pushed[t.id] === undefined) continue;
+      const id = todoEventId(t.id);
+      try {
+        await api(`${CAL}/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      } catch (e) {
+        if ((e as { status?: number }).status !== 404) throw e;
+        await api(CAL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...body }) });
+      }
+      pushed[t.id] = sig;
+      n++;
+    }
+    // 消えたToDo（この端末で消した・ほかの端末で消されて同期で消えた）の予定を消す
+    const alive = new Set(todos.map((t) => t.id));
+    for (const id of Object.keys(pushed)) {
+      if (alive.has(id)) continue;
+      try { await api(`${CAL}/${todoEventId(id)}`, { method: 'DELETE' }); }
+      catch (e) { if (![404, 410].includes((e as { status?: number }).status ?? 0)) throw e; }
+      delete pushed[id];
+      n++;
+    }
+  } finally {
+    await save();
+  }
+  return n;
 }
 
 // ---------- Gmail（送ったメールの件名） ----------
