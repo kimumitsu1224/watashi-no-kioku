@@ -23,6 +23,8 @@ function dayRange(date: string): [Date, Date] {
 
 // ---------- カレンダー ----------
 
+const REMINDER = /日記(を)?書こう/;
+
 async function calendarTitles(date: string): Promise<string[]> {
   const [from, to] = dayRange(date);
   const q = new URLSearchParams({
@@ -34,6 +36,8 @@ async function calendarTitles(date: string): Promise<string[]> {
     { items?: { summary?: string; status?: string; start?: { date?: string; dateTime?: string } }[] };
   return (j.items ?? [])
     .filter((e) => e.status !== 'cancelled' && e.summary?.trim())
+    // 23時の「日記書こう！」の呼びかけ用の予定は、できごとではないので出さない
+    .filter((e) => !REMINDER.test(e.summary!))
     // 前の日から続く終日の予定（旅行など）は、始まりの日だけに出す
     .filter((e) => !e.start?.date || e.start.date === date)
     .map((e) => cut(e.summary!));
