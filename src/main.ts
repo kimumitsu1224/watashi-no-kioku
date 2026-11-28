@@ -8,6 +8,8 @@ import * as store from './store.ts';
 import { openPhotoEditor } from './editor-ui.ts';
 import { exportBackup, importBackup } from './backup.ts';
 import { h, clear } from './dom.ts';
+import * as drive from './drive.ts';
+import * as sync from './sync.ts';
 import { openCalendar, pickDate } from './calendar.ts';
 import { flushWork, isWorkOpen, loadWork, workTitle, workView } from './work.ts';
 
@@ -68,7 +70,7 @@ async function removeTodo(id: string) {
 }
 
 // ---- 日付を開く ----
-async function load(d: string) {
+async function load(d: string, opt: { keepScroll?: boolean } = {}) {
   if (saveTimer !== undefined) { clearTimeout(saveTimer); await persist(); }
   date = d;
   const existing = await store.getDay(d);
@@ -77,7 +79,7 @@ async function load(d: string) {
   [dates, cards, todos] = await Promise.all([store.allDates(), store.allPeople(), store.allTodos()]);
   await loadWork(render);
   render();
-  window.scrollTo({ top: 0 });
+  if (!opt.keepScroll) window.scrollTo({ top: 0 });
 }
 const hash = (s: string) => [...s].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7);
 
@@ -384,13 +386,58 @@ function diaryFooter() {
     }
   };
   return h('footer', { class: 'foot' },
-    h('p', {}, '入力は自動で保存されます。保存先はこの端末の中だけです。'),
+    syncBox(),
+    h('p', {}, drive.isConfigured() ? '入力は自動で保存されます。Googleドライブとつなぐと、ほかの端末と同じ日記になります。' : '入力は自動で保存されます。保存先はこの端末の中だけです。'),
     h('div', { class: 'foot-actions' },
       h('button', { class: 'chip', onclick: async () => { status.textContent = await exportBackup(); } }, 'バックアップを書き出す'),
       h('button', { class: 'chip quiet', onclick: () => fileIn.click() }, 'バックアップから戻す'),
       fileIn),
     status);
 }
+
+// ---- Googleドライブとの同期 ----
+// 合鍵（ログイン）は1時間もつ。そのあいだは書き換えるたびに少し待ってから自動でそろえる。
+let syncMsg = '';
+let syncTimer: number | undefined;
+
+async function runSync(interactive: boolean) {
+  try {
+    if (!drive.hasToken()) {
+      if (!interactive) return;
+      syncMsg = 'ログイン中…'; paintSync();
+      await drive.signIn();
+    }
+    syncMsg = '同期中…'; paintSync();
+    const r = await sync.syncNow();
+    const t = new Date();
+    syncMsg = `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')} に同期しました` + (r.up + r.down + r.removed ? `（送る${r.up}・受け取る${r.down}・消す${r.removed}）` : '');
+    await store.setMeta('everSynced', true);
+    // 受け取ったものがあれば画面を読み直す（字を打っている最中は邪魔しない）
+    const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+    if (r.down + r.removed > 0 && !typing) await load(date, { keepScroll: true });
+  } catch (e) {
+    syncMsg = (e as Error).message;
+  }
+  paintSync();
+}
+
+function paintSync() {
+  const el = document.getElementById('sync-status');
+  if (el) el.textContent = syncMsg;
+}
+
+function syncBox() {
+  if (!drive.isConfigured()) return null;
+  return h('div', { class: 'sync-box' },
+    h('button', { class: 'chip', onclick: () => runSync(true) }, drive.hasToken() ? 'いま同期する' : 'Googleドライブと同期'),
+    h('span', { id: 'sync-status', class: 'sync-status', 'aria-live': 'polite' }, syncMsg));
+}
+
+store.onLocalChange(() => {
+  if (!drive.hasToken()) return;
+  clearTimeout(syncTimer);
+  syncTimer = window.setTimeout(() => runSync(false), 4000);
+});
 
 // ================= ToDo =================
 

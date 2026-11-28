@@ -1,0 +1,120 @@
+// Google にログインして、ドライブの「アプリ専用の隠し部屋」（appDataFolder）を読み書きする係。
+//
+// - ログインは Google の公式の部品（Google Identity Services）を使う。合鍵（アクセストークン）は1時間で切れる。
+// - 隠し部屋は、このアプリからしか見えない場所。ドライブの一覧には出てこないし、ほかのアプリも覗けない。
+// - 自前のサーバーは使わない。スマホから直接 Google とやりとりする。
+
+import { GOOGLE_CLIENT_ID, SCOPES } from './google-config.ts';
+
+declare global {
+  interface Window {
+    google?: {
+      accounts: {
+        oauth2: {
+          initTokenClient(cfg: {
+            client_id: string;
+            scope: string;
+            prompt?: string;
+            callback: (r: { access_token?: string; expires_in?: number; error?: string }) => void;
+            error_callback?: (e: { type: string }) => void;
+          }): { requestAccessToken(o?: { prompt?: string }): void };
+          revoke(token: string, done?: () => void): void;
+        };
+      };
+    };
+  }
+}
+
+export const isConfigured = () => GOOGLE_CLIENT_ID.endsWith('.apps.googleusercontent.com');
+
+let token: { value: string; until: number } | null = null;
+export const hasToken = () => !!token && token.until > Date.now() + 60_000;
+
+let gisLoading: Promise<void> | null = null;
+function loadGis(): Promise<void> {
+  if (window.google?.accounts) return Promise.resolve();
+  gisLoading ??= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    s.onload = () => resolve();
+    s.onerror = () => { gisLoading = null; reject(new Error('Googleの部品を読み込めませんでした（電波を確認してください）')); };
+    document.head.append(s);
+  });
+  return gisLoading;
+}
+
+/** ログインして合鍵をもらう。ボタンを押したときに呼ぶ（勝手に窓を開けるとブラウザに止められるため） */
+export async function signIn(): Promise<void> {
+  if (!isConfigured()) throw new Error('Googleの登録がまだです');
+  await loadGis();
+  await new Promise<void>((resolve, reject) => {
+    const client = window.google!.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: SCOPES.join(' '),
+      callback: (r) => {
+        if (r.error || !r.access_token) return reject(new Error(r.error ?? 'ログインできませんでした'));
+        token = { value: r.access_token, until: Date.now() + (r.expires_in ?? 3600) * 1000 };
+        resolve();
+      },
+      error_callback: (e) => reject(new Error(e.type === 'popup_closed' ? 'ログインの画面が閉じられました' : 'ログインできませんでした')),
+    });
+    client.requestAccessToken({ prompt: '' });
+  });
+}
+
+export function signOut() {
+  if (token) window.google?.accounts.oauth2.revoke(token.value);
+  token = null;
+}
+
+async function api(url: string, init: RequestInit = {}): Promise<Response> {
+  if (!hasToken()) throw new Error('ログインの期限が切れました。もう一度「同期」を押してください');
+  const res = await fetch(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token!.value}` } });
+  if (res.status === 401) { token = null; throw new Error('ログインの期限が切れました。もう一度「同期」を押してください'); }
+  if (!res.ok) throw new Error(`Googleとのやりとりに失敗しました（${res.status}）`);
+  return res;
+}
+
+// ---------- ドライブの隠し部屋 ----------
+
+export interface DriveFile { id: string; name: string; appProperties?: Record<string, string> }
+
+const FILES = 'https://www.googleapis.com/drive/v3/files';
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
+
+export async function listAppFiles(): Promise<DriveFile[]> {
+  const out: DriveFile[] = [];
+  let pageToken = '';
+  do {
+    const q = new URLSearchParams({ spaces: 'appDataFolder', pageSize: '1000', fields: 'nextPageToken,files(id,name,appProperties)' });
+    if (pageToken) q.set('pageToken', pageToken);
+    const j = (await (await api(`${FILES}?${q}`)).json()) as { files: DriveFile[]; nextPageToken?: string };
+    out.push(...j.files);
+    pageToken = j.nextPageToken ?? '';
+  } while (pageToken);
+  return out;
+}
+
+/** 中身と付せん（appProperties）を一度に送る。id があれば上書き、なければ新しく作る */
+export async function putAppFile(name: string, body: Blob, props: Record<string, string>, id?: string): Promise<string> {
+  const meta = id ? { appProperties: props } : { name, parents: ['appDataFolder'], appProperties: props };
+  const boundary = `kioku${Math.random().toString(36).slice(2)}`;
+  const multipart = new Blob([
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,
+    `--${boundary}\r\nContent-Type: ${body.type || 'application/octet-stream'}\r\n\r\n`,
+    body,
+    `\r\n--${boundary}--`,
+  ]);
+  const url = id ? `${UPLOAD}/${id}?uploadType=multipart&fields=id` : `${UPLOAD}?uploadType=multipart&fields=id`;
+  const res = await api(url, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: multipart });
+  return ((await res.json()) as { id: string }).id;
+}
+
+export async function getAppFile(id: string): Promise<Blob> {
+  return (await api(`${FILES}/${id}?alt=media`)).blob();
+}
+
+export async function deleteAppFile(id: string): Promise<void> {
+  await api(`${FILES}/${id}`, { method: 'DELETE' });
+}

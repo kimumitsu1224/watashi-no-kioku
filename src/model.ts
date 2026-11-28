@@ -17,6 +17,8 @@ export interface TodoItem {
   /** チェックした日。日記の「できごと」はこれを読む */
   doneAt?: string;
   createdAt: number;
+  /** 最後に書き換えた時刻（同期で新しいほうを選ぶため） */
+  updatedAt?: number;
   /** 将来 Google ToDo リストなどとつなぐときの相手側の情報 */
   ext?: { source: 'google-tasks'; id: string };
 }

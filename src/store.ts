@@ -4,13 +4,15 @@
 import { type Day, type FileRec, type Kind, type Project, type TodoItem, normalizeDay } from './model.ts';
 
 const DB_NAME = 'tsuzuku-nikki'; // 名前は「わたしのきおく」に変えたが、保存場所の名前はそのまま（変えると今までのデータが見えなくなる）
-const DB_VER = 3;
+const DB_VER = 4;
 
 export interface PersonCard {
   name: string;
   desc: string;
   kind: Kind;
   lastSeen: string;
+  /** 同期で「どっちが新しいか」を比べるための更新時刻 */
+  updatedAt?: number;
 }
 
 let dbp: Promise<IDBDatabase> | null = null;
@@ -27,6 +29,9 @@ function open(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains('todos')) db.createObjectStore('todos', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' }).createIndex('projectId', 'projectId');
+        // 同期用：この端末で消したものの控え（鍵 → 消した時刻）と、同期の覚え書き
+        if (!db.objectStoreNames.contains('deleted')) db.createObjectStore('deleted');
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -50,14 +55,15 @@ function run<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore)
 
 export const getDay = (date: string) =>
   run<Day | undefined>('days', 'readonly', (s) => s.get(date)).then((d) => (d ? normalizeDay(d) : undefined));
-export const putDay = (day: Day) => run('days', 'readwrite', (s) => s.put(day));
-export const deleteDay = (date: string) => run('days', 'readwrite', (s) => s.delete(date));
+export const putDay = (day: Day) => run('days', 'readwrite', (s) => s.put(day)).then(onChange);
+export const deleteDay = (date: string) => run('days', 'readwrite', (s) => s.delete(date)).then(() => markDeleted(`day:${date}`));
 export const allDates = () => run<IDBValidKey[]>('days', 'readonly', (s) => s.getAllKeys()).then((k) => k.map(String));
 export const allDays = () => run<Day[]>('days', 'readonly', (s) => s.getAll());
 
 export const allTodos = () => run<TodoItem[]>('todos', 'readonly', (s) => s.getAll());
-export const putTodo = (t: TodoItem) => run('todos', 'readwrite', (s) => s.put(t));
-export const deleteTodo = (id: string) => run('todos', 'readwrite', (s) => s.delete(id));
+/** 画面から書いたとき：更新時刻を付けて保存 */
+export const putTodo = (t: TodoItem) => run('todos', 'readwrite', (s) => s.put({ ...t, updatedAt: Date.now() })).then(onChange);
+export const deleteTodo = (id: string) => run('todos', 'readwrite', (s) => s.delete(id)).then(() => markDeleted(`todo:${id}`));
 
 export const allProjects = () => run<Project[]>('projects', 'readonly', (s) => s.getAll());
 export const putProject = (p: Project) => run('projects', 'readwrite', (s) => s.put(p));
@@ -69,12 +75,66 @@ export const filesOf = (projectId: string) =>
   run<FileRec[]>('files', 'readonly', (s) => s.index('projectId').getAll(projectId));
 
 export const getPhoto = (id: string) => run<Blob | undefined>('photos', 'readonly', (s) => s.get(id));
-export const putPhoto = (id: string, blob: Blob) => run('photos', 'readwrite', (s) => s.put(blob, id));
-export const deletePhoto = (id: string) => run('photos', 'readwrite', (s) => s.delete(id));
+export const putPhoto = (id: string, blob: Blob) => run('photos', 'readwrite', (s) => s.put(blob, id)).then(onChange);
+export const deletePhoto = (id: string) => run('photos', 'readwrite', (s) => s.delete(id)).then(() => markDeleted(`photo:${id}`));
 export const allPhotoIds = () => run<IDBValidKey[]>('photos', 'readonly', (s) => s.getAllKeys()).then((k) => k.map(String));
 
 export const allPeople = () => run<PersonCard[]>('people', 'readonly', (s) => s.getAll());
-export const putPersonCard = (p: PersonCard) => run('people', 'readwrite', (s) => s.put(p));
+export const putPersonCard = (p: PersonCard) => run('people', 'readwrite', (s) => s.put({ ...p, updatedAt: Date.now() })).then(onChange);
+
+// ---------- 同期のための道具（sync.ts が使う） ----------
+
+/** 何か書き換わったら知らせてほしい人（同期の係）を登録しておく */
+let changeListener: (() => void) | null = null;
+export function onLocalChange(fn: () => void) { changeListener = fn; }
+function onChange() { changeListener?.(); }
+
+async function markDeleted(key: string) {
+  await run('deleted', 'readwrite', (s) => s.put(Date.now(), key));
+  onChange();
+}
+export async function allDeleted(): Promise<Map<string, number>> {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const out = new Map<string, number>();
+    const req = db.transaction('deleted').objectStore('deleted').openCursor();
+    req.onsuccess = () => {
+      const c = req.result;
+      if (!c) return resolve(out);
+      out.set(String(c.key), Number(c.value));
+      c.continue();
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+/** 同期で伝え終わった「消した控え」を捨てる（同期中に新しく消したものは残す） */
+export async function forgetDeleted(keys: string[]) {
+  const db = await open();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('deleted', 'readwrite');
+    for (const k of keys) tx.objectStore('deleted').delete(k);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export const getMeta = <T>(key: string) => run<T | undefined>('meta', 'readonly', (s) => s.get(key));
+export const setMeta = (key: string, value: unknown) => run('meta', 'readwrite', (s) => s.put(value, key));
+
+/** ドライブから持って帰ったものを、そのままの形でしまう（更新時刻は書き換えない・知らせない） */
+export const rawPut = {
+  day: (d: Day) => run('days', 'readwrite', (s) => s.put(d)),
+  todo: (t: TodoItem) => run('todos', 'readwrite', (s) => s.put(t)),
+  person: (p: PersonCard) => run('people', 'readwrite', (s) => s.put(p)),
+  photo: (id: string, blob: Blob) => run('photos', 'readwrite', (s) => s.put(blob, id)),
+};
+/** ほかの端末で消されたものを消す（消した控えは残さない） */
+export const rawDelete = {
+  day: (date: string) => run('days', 'readwrite', (s) => s.delete(date)),
+  todo: (id: string) => run('todos', 'readwrite', (s) => s.delete(id)),
+  person: (name: string) => run('people', 'readwrite', (s) => s.delete(name)),
+  photo: (id: string) => run('photos', 'readwrite', (s) => s.delete(id)),
+};
 
 /** ブラウザに「勝手に消さないで」と頼む（効くかは端末しだい） */
 export async function askPersist(): Promise<boolean> {
