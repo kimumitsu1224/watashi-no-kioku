@@ -96,9 +96,15 @@ export async function listAppFiles(): Promise<DriveFile[]> {
   return out;
 }
 
-/** 中身と付せん（appProperties）を一度に送る。id があれば上書き、なければ新しく作る */
-export async function putAppFile(name: string, body: Blob, props: Record<string, string>, id?: string): Promise<string> {
-  const meta = id ? { appProperties: props } : { name, parents: ['appDataFolder'], appProperties: props };
+/**
+ * 中身と付せん（appProperties）を送る。id があれば上書き、なければ新しく作る。
+ * description には添付ファイルの名前などを入れる（付せんは短い字しか入らないため）。
+ * 4MBを超えるもの（仕事の添付など）は、分けて送れる「再開できる送り方」を使う。
+ */
+export async function putAppFile(name: string, body: Blob, props: Record<string, string>, id?: string, description?: string): Promise<string> {
+  const meta: Record<string, unknown> = id ? { appProperties: props } : { name, parents: ['appDataFolder'], appProperties: props };
+  if (description !== undefined) meta.description = description;
+  if (body.size > 4 * 1024 * 1024) return putResumable(meta, body, id);
   const boundary = `kioku${Math.random().toString(36).slice(2)}`;
   const multipart = new Blob([
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,
@@ -109,6 +115,25 @@ export async function putAppFile(name: string, body: Blob, props: Record<string,
   const url = id ? `${UPLOAD}/${id}?uploadType=multipart&fields=id` : `${UPLOAD}?uploadType=multipart&fields=id`;
   const res = await api(url, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: multipart });
   return ((await res.json()) as { id: string }).id;
+}
+
+async function putResumable(meta: Record<string, unknown>, body: Blob, id?: string): Promise<string> {
+  const url = id ? `${UPLOAD}/${id}?uploadType=resumable&fields=id` : `${UPLOAD}?uploadType=resumable&fields=id`;
+  const start = await api(url, {
+    method: id ? 'PATCH' : 'POST',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': body.type || 'application/octet-stream', 'X-Upload-Content-Length': String(body.size) },
+    body: JSON.stringify(meta),
+  });
+  const session = start.headers.get('Location');
+  if (!session) throw new Error('大きいファイルを送る準備ができませんでした');
+  const res = await api(session, { method: 'PUT', headers: { 'Content-Type': body.type || 'application/octet-stream' }, body });
+  return ((await res.json()) as { id: string }).id;
+}
+
+/** 添付ファイルの名前などのメモ（description）を読む */
+export async function getAppDescription(id: string): Promise<string> {
+  const j = (await (await api(`${FILES}/${id}?fields=description`)).json()) as { description?: string };
+  return j.description ?? '';
 }
 
 export async function getAppFile(id: string): Promise<Blob> {

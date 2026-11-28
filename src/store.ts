@@ -66,10 +66,11 @@ export const putTodo = (t: TodoItem) => run('todos', 'readwrite', (s) => s.put({
 export const deleteTodo = (id: string) => run('todos', 'readwrite', (s) => s.delete(id)).then(() => markDeleted(`todo:${id}`));
 
 export const allProjects = () => run<Project[]>('projects', 'readonly', (s) => s.getAll());
-export const putProject = (p: Project) => run('projects', 'readwrite', (s) => s.put(p));
-export const deleteProject = (id: string) => run('projects', 'readwrite', (s) => s.delete(id));
-export const putFile = (f: FileRec) => run('files', 'readwrite', (s) => s.put(f));
-export const deleteFile = (id: string) => run('files', 'readwrite', (s) => s.delete(id));
+export const putProject = (p: Project) => run('projects', 'readwrite', (s) => s.put(p)).then(onChange);
+export const deleteProject = (id: string) => run('projects', 'readwrite', (s) => s.delete(id)).then(() => markDeleted(`project:${id}`));
+export const putFile = (f: FileRec) => run('files', 'readwrite', (s) => s.put(f)).then(onChange);
+export const deleteFile = (id: string) => run('files', 'readwrite', (s) => s.delete(id)).then(() => markDeleted(`file:${id}`));
+export const getFile = (id: string) => run<FileRec | undefined>('files', 'readonly', (s) => s.get(id));
 export const allFiles = () => run<FileRec[]>('files', 'readonly', (s) => s.getAll());
 export const filesOf = (projectId: string) =>
   run<FileRec[]>('files', 'readonly', (s) => s.index('projectId').getAll(projectId));
@@ -127,6 +128,8 @@ export const rawPut = {
   todo: (t: TodoItem) => run('todos', 'readwrite', (s) => s.put(t)),
   person: (p: PersonCard) => run('people', 'readwrite', (s) => s.put(p)),
   photo: (id: string, blob: Blob) => run('photos', 'readwrite', (s) => s.put(blob, id)),
+  project: (p: Project) => run('projects', 'readwrite', (s) => s.put(p)),
+  file: (f: FileRec) => run('files', 'readwrite', (s) => s.put(f)),
 };
 /** ほかの端末で消されたものを消す（消した控えは残さない） */
 export const rawDelete = {
@@ -134,6 +137,8 @@ export const rawDelete = {
   todo: (id: string) => run('todos', 'readwrite', (s) => s.delete(id)),
   person: (name: string) => run('people', 'readwrite', (s) => s.delete(name)),
   photo: (id: string) => run('photos', 'readwrite', (s) => s.delete(id)),
+  project: (id: string) => run('projects', 'readwrite', (s) => s.delete(id)),
+  file: (id: string) => run('files', 'readwrite', (s) => s.delete(id)),
 };
 
 /** ブラウザに「勝手に消さないで」と頼む（効くかは端末しだい） */
