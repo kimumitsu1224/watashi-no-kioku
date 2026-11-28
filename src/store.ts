@@ -33,8 +33,15 @@ function open(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains('deleted')) db.createObjectStore('deleted');
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        // 新しい版が保存場所を模様替えしたいと言ってきたら、こちらは手を離す（別のタブで止まらないように）
+        db.onversionchange = () => { db.close(); dbp = null; };
+        resolve(db);
+      };
+      req.onerror = () => { dbp = null; reject(req.error); };
+      // 古い版が別のタブで開いたままだと、模様替えが待たされる
+      req.onblocked = () => reject(new Error('「わたしのきおく」がほかのタブやウィンドウでも開いています。ほかを閉じてから、開き直してください。'));
     });
   }
   return dbp;

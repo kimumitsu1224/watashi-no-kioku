@@ -524,5 +524,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.
 }
 store.askPersist();
 load(today).catch((e) => {
-  root.textContent = `日記帳を開けませんでした（${(e as Error).message}）。ブラウザのプライベートモードでは保存できないことがあります。`;
+  root.textContent = `開けませんでした：${(e as Error).message}`;
 });
