@@ -31,7 +31,7 @@ https://claude.ai/artifact/Kv2kx5UbprSzrF3ZHZxQvo にある。
 - 写真：1日3枚まで。切り抜き（そのまま/正方形/4:3/3:4/16:9）・拡大・回転・明るさ・くっきり。補正済みを長辺1600pxのJPEGで保存。
 - 保存：端末の IndexedDB（days / photos / people / todos / projects / files）。バックアップは JSON 1ファイル（写真・添付込み）。
 - 自分だけで使う。仕事用 Google アカウントはつながない（後から複数アカウントを足せる作りに）。
-- 通知は夜23時に「日記書こう！」（2026-11-28 kimumitsu が21時から変更）。PWAは閉じている間に決まった時刻に自分で鳴らせないので、方法を相談中（クロのおすすめは Google カレンダーに毎日23時の予定「日記書こう！」を作る方法。その予定はできごとの候補に出さないようにしてある）。
+- 通知は夜23時に「日記書こう！」（2026-11-28 kimumitsu が21時から変更）。詳しくは下の「23時の通知」。
 - 見た目：透明感のある明るいパステル（色ガラスのカード）。カードには方眼ノートのうすいガイド線（16px方眼）を残す（ノートらしさが好評）。明るさは「中間」：暗い表示は暗すぎ、真っ白寄りは明るすぎと言われたので、夕方の空くらいの少し落ち着いたパステル（そこから気持ち暗め）を1種類だけ持ち、スマホの表示設定に関係なくそれで出す（2026-11-28）。空色と淡いピンクが基本。紫・茶色・オレンジは使わない（オレンジはけばく見えたので淡いピンクに変更、2026-11-28）。ボタンも濃い塗りつぶしにせず淡い色＋濃い文字。項目の色：できごと＝空色、思うこと＝淡いピンク、写真＝黄色、誰と＝水色（アクア）。仕事＝濃いめの青、プライベート＝黄緑。上の日付の帯は白でなく、黄色・ピンク・空色の3色グラデーション（左が黄色、右が空色。星が黄色に埋もれないよう2026-11-28に向きを逆にした）。
 - 本：見開きで1週間。左に月〜木、右に金〜日＋今週会った人。ToDoは載せない。紙はB5かA4（試しPDFで決める）。思うことが長い日はクロが本用の短い版を作り、手で直せる。
 
@@ -54,12 +54,20 @@ https://claude.ai/artifact/Kv2kx5UbprSzrF3ZHZxQvo にある。
 - Google Cloud 側：Calendar API・Gmail API・Photos Picker API を有効に、「データアクセス」に上の3つの権限を追加。テストモードなので「確認されていないアプリ」の警告が出るが本人用なので進めてよい。
 - 確認はにせ物のGoogle（カレンダー・Gmail・写真選び）＋ダミーで（scratchpad の t-google.cjs）。
 
+## 23時の通知（2026-11-28 実装、方法は kimumitsu が選択）
+- PWAは閉じている間に決まった時刻に自分で鳴らせないので、GitHub Actions を目覚まし役にして押し通知（Web Push）を送る。Googleカレンダーの予定で鳴らす案・ストア版まで待つ案もあったが、kimumitsu が「GitHubから押し通知」を選んだ。
+- .github/workflows/remind.yml：毎日 22:45（日本時間）に起きて、scripts/remind.mjs が 23:00 ちょうどまで待って送る（GitHubの時計は遅れがちなため。遅れて23時を過ぎたらすぐ送る）。Actions の画面の「Run workflow」で今すぐ試せる。
+- 送り主の判子（VAPID鍵）は端末の中で作る（meta の pushVapid）。クロや Claude には渡らない。フッターの「23時の通知をオンにする」で、宛先（購読）と判子をひとまとめにした文字がコピーされる → kimumitsu が GitHub の Settings → Secrets and variables → Actions → NOTIFY_SETUP に貼る。端末が複数なら1行1台。
+- 通知は「日記書こう！／今日のこと、ひとことだけでも。」。タップで日記を開く（public/sw.js の push / notificationclick）。
+- 注意：公開リポジトリは60日間なにも更新がないと GitHub が目覚まし（予定実行）を止める。止まったら Actions の画面で有効に戻す。
+- 確認：判子が web-push で使えること、にせの押し通知で sw.js が通知を出すことを Playwright で確かめた（本物の配達はクラウドからは試せない）。
+
 ## 動きの軽さ（2026-11-28）
 - カレンダーのかくつき対策：カード(.sec)にすりガラスのぼかし(backdrop-filter)は付けない。ぼかしは上の帯と下のタブだけ。背景は background-attachment: fixed を使わず、body::before の固定層に描く。カレンダーは短いフェードで出す（動きを減らす設定なら出さない）。
 
 ## 段階
 1. 第1弾（済 2026-11-28）：日記4項目、ToDoタブ、仕事タブ、写真補正、端末内保存、バックアップ、カレンダー、星。UIはほぼこれで決まり（2026-11-28 kimumitsu）。
-2. 第2弾：Google カレンダー・Gmail（件名中心、範囲を絞る）、フォト Picker、ドライブ（appDataFolder）で同期、PWAとして公開（GitHub Pages など）— ここまで済 2026-11-28。残りは23時の通知。Google Cloud の登録は kimumitsu の手作業が要る。
+2. 第2弾：Google カレンダー・Gmail（件名中心、範囲を絞る）、フォト Picker、ドライブ（appDataFolder）で同期、PWAとして公開（GitHub Pages など）— ここまで済 2026-11-28。23時の通知も済（本物の確認待ち）。Google Cloud の登録は kimumitsu の手作業が要る。
 3. 第3弾：クロの対話（Claude API）、本の PDF 書き出し。
 
 ## 置き場と公開（2026-11-28）
@@ -84,3 +92,4 @@ https://claude.ai/artifact/Kv2kx5UbprSzrF3ZHZxQvo にある。
 - src/google.ts カレンダー・Gmail の候補、Google フォトの写真選び
 - src/drive.ts Google ログインとドライブの読み書き
 - src/sync-plan.ts / src/sync.ts 同期の段取りと実行
+- src/notify.ts 23時の通知の準備（判子と宛先）／scripts/remind.mjs と .github/workflows/remind.yml 毎晩送る係

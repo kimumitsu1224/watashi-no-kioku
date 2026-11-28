@@ -365,3 +365,4 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 /* 写真の「差し替え・外す」はふだん隠す。写真をタップすると出る（2026-11-28） */
 .shot .shot-actions { opacity: 0; pointer-events: none; transition: opacity .15s; }
 .shot.show-actions .shot-actions { opacity: 1; pointer-events: auto; }
+.notify-setup { width: 100%; font: 11px/1.4 ui-monospace, monospace; border: 1px solid var(--glass-edge); background: var(--glass-strong); border-radius: 10px; padding: 6px 8px; resize: none; color: var(--ink-2); }

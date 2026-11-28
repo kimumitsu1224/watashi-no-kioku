@@ -11,6 +11,7 @@ import { h, clear } from './dom.ts';
 import * as drive from './drive.ts';
 import * as sync from './sync.ts';
 import * as google from './google.ts';
+import * as notify from './notify.ts';
 import { openCalendar, pickDate } from './calendar.ts';
 import { flushWork, isWorkOpen, loadWork, workTitle, workView } from './work.ts';
 
@@ -459,12 +460,40 @@ function diaryFooter() {
   };
   return h('footer', { class: 'foot' },
     syncBox(),
+    notifyBox(),
     h('p', {}, drive.isConfigured() ? '入力は自動で保存されます。Googleドライブとつなぐと、ほかの端末と同じ日記になります。' : '入力は自動で保存されます。保存先はこの端末の中だけです。'),
     h('div', { class: 'foot-actions' },
       h('button', { class: 'chip', onclick: async () => { status.textContent = await exportBackup(); } }, 'バックアップを書き出す'),
       h('button', { class: 'chip quiet', onclick: () => fileIn.click() }, 'バックアップから戻す'),
       fileIn),
     status);
+}
+
+// ---- 23時の「日記書こう！」通知 ----
+function notifyBox() {
+  if (!notify.supported()) return null;
+  const msg = h('span', { class: 'sync-status', 'aria-live': 'polite' });
+  const out = h('textarea', { class: 'notify-setup', readonly: true, rows: '3', hidden: true, 'aria-label': 'GitHubに貼る文字' }) as HTMLTextAreaElement;
+  const btn = h('button', { class: 'chip' }, '23時の通知をオンにする') as HTMLButtonElement;
+  const off = h('button', { class: 'chip quiet', hidden: true }, 'オフ') as HTMLButtonElement;
+  notify.isOn().then((on) => { if (on) { btn.textContent = '通知の設定をコピー'; off.hidden = false; } });
+  btn.onclick = async () => {
+    try {
+      const text = await notify.turnOn();
+      out.value = text;
+      out.hidden = false;
+      btn.textContent = '通知の設定をコピー';
+      off.hidden = false;
+      try { await navigator.clipboard.writeText(text); msg.textContent = 'コピーしました。GitHubの NOTIFY_SETUP に貼ってください'; }
+      catch { out.select(); msg.textContent = '下の文字をGitHubの NOTIFY_SETUP に貼ってください'; }
+    } catch (e) { msg.textContent = (e as Error).message; }
+  };
+  off.onclick = async () => {
+    await notify.turnOff();
+    btn.textContent = '23時の通知をオンにする'; off.hidden = true; out.hidden = true;
+    msg.textContent = 'この端末の通知をオフにしました';
+  };
+  return h('div', { class: 'sync-box' }, btn, off, msg, out);
 }
 
 // ---- Googleドライブとの同期 ----
