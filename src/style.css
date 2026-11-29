@@ -398,3 +398,18 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 .shots > :not(:first-child) img { position: absolute; inset: 0; }
 .foot .foot-note { margin-bottom: 6px; line-height: 1.7; }
 .foot .sync-box { justify-content: center; }
+
+/* 写真を大きく見る画面（src/viewer.ts） */
+body.viewer-open { overflow: hidden; }
+.viewer { position: fixed; inset: 0; z-index: 50; background: rgba(18, 22, 30, .97); display: flex; flex-direction: column; animation: viewer-in .15s ease-out; }
+@keyframes viewer-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .viewer { animation: none; } }
+.viewer-pane { flex: 1; min-height: 0; overflow: hidden; display: grid; place-items: center; padding: env(safe-area-inset-top, 0px) 0 0; }
+.viewer-img { max-width: 100vw; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-select: none; }
+.viewer.zoom .viewer-pane { overflow: auto; display: block; }
+.viewer.zoom .viewer-img { max-width: none; max-height: none; width: 200vw; }
+.viewer-bar { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px)); flex-wrap: wrap; }
+.viewer-bar .chip { background: rgba(255,255,255,.9); color: #26303d; border-color: transparent; }
+.viewer-bar .chip.quiet { background: rgba(255,255,255,.18); color: #f2f4f8; }
+.viewer-count { color: rgba(255,255,255,.7); font-size: 12px; font-variant-numeric: tabular-nums; margin-right: auto; min-width: 3em; }
+.shot { cursor: zoom-in; }

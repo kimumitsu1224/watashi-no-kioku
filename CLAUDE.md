@@ -34,7 +34,7 @@ https://claude.ai/artifact/Kv2kx5UbprSzrF3ZHZxQvo にある。
 - 字数：できごと40字/行、どんな人30字。思うことは上限なし（自由に書くので、2026-11-28 kimumitsu）。本で長い日はクロが短い版を作る。
 - できごとの一覧と記入欄は小さめの字（13px、ほかより2回り小さく）。予定が多い日もパッと見渡せて圧が出ないように（2026-11-28 kimumitsu）。
 - 写真を選ぶ空き枠は、うすく透明に近く（1枚目があるとき目立たないように、2026-11-28 kimumitsu）。
-- 写真の「差し替え・外す」はふだん隠し、写真をタップしたときだけ出す（もう一度タップで隠れる。2026-11-28 kimumitsu）。
+- 写真をタップすると画面いっぱいに大きく見る（src/viewer.ts、2026-11-29 kimumitsu）。左右にはらうとその日のほかの写真、2回タップで2倍（指でずらせる）、スマホの戻るボタンでも閉じる。「差し替え・外す」はこの画面の下に置く（前は写真タップで出していた）。
 - 写真：1日3枚まで。切り抜き（そのまま/正方形/4:3/3:4/16:9）・拡大・回転・明るさ・くっきり。補正済みを長辺1600pxのJPEGで保存。
 - 保存：端末の IndexedDB（days / photos / people / todos / projects / files）。バックアップは JSON 1ファイル（写真・添付込み）。
 - 自分だけで使う。仕事用 Google アカウントはつながない（後から複数アカウントを足せる作りに）。
@@ -73,6 +73,12 @@ https://claude.ai/artifact/Kv2kx5UbprSzrF3ZHZxQvo にある。
 ## 動きの軽さ（2026-11-28）
 - カレンダーのかくつき対策：カード(.sec)にすりガラスのぼかし(backdrop-filter)は付けない。ぼかしは上の帯と下のタブだけ。背景は background-attachment: fixed を使わず、body::before の固定層に描く。カレンダーは短いフェードで出す（動きを減らす設定なら出さない）。
 
+## タブの足し方（今後、新しいタブで別の機能を足していく予定、2026-11-29 kimumitsu）
+- 仕事タブ（src/work.ts）と同じ形で、機能ごとに1ファイル作る（画面を返す関数＋見出し）。
+- src/main.ts で3か所だけ足す：type Tab に名前、tabFromHash に #名前、tabBar() にボタン（アイコンと名前）、render() に表示。
+- 下のタブは5つくらいまでならスマホの幅に並ぶ。それより増えるなら「その他」にまとめるか相談する。
+- データを足すなら store.ts に置き場を足し、DB の版を上げる。同期させるなら sync.ts の Kind に足す。
+
 ## 段階
 1. 第1弾（済 2026-11-28）：日記4項目、ToDoタブ、仕事タブ、写真補正、端末内保存、バックアップ、カレンダー、星。UIはほぼこれで決まり（2026-11-28 kimumitsu）。
 2. 第2弾：Google カレンダー・Gmail（件名中心、範囲を絞る）、フォト Picker、ドライブ（appDataFolder）で同期、PWAとして公開（GitHub Pages など）— ここまで済 2026-11-28。23時の通知も済（本物の確認待ち）。Google Cloud の登録は kimumitsu の手作業が要る。
@@ -100,4 +106,5 @@ https://claude.ai/artifact/Kv2kx5UbprSzrF3ZHZxQvo にある。
 - src/google.ts カレンダー・Gmail の候補、Google フォトの写真選び
 - src/drive.ts Google ログインとドライブの読み書き
 - src/sync-plan.ts / src/sync.ts 同期の段取りと実行
+- src/viewer.ts 写真を大きく見る画面
 - src/notify.ts 23時の通知の準備（判子と宛先）／scripts/remind.mjs と .github/workflows/remind.yml 毎晩送る係

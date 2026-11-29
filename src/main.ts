@@ -12,6 +12,7 @@ import * as drive from './drive.ts';
 import * as sync from './sync.ts';
 import * as google from './google.ts';
 import * as notify from './notify.ts';
+import { openViewer } from './viewer.ts';
 import { SCOPES } from './google-config.ts';
 import { openCalendar, pickDate } from './calendar.ts';
 import { flushWork, isWorkOpen, loadWork, workTitle, workView } from './work.ts';
@@ -340,14 +341,8 @@ function secPhotos() {
     if (p) {
       const img = h('img', { alt: `ベストショット${i + 1}`, loading: 'lazy' }) as HTMLImageElement;
       photoUrl(p.id).then((u) => { if (u) img.src = u; });
-      // 差し替え・外すは、ふだんは隠しておき、写真をタップしたときだけ出す
-      slots.push(h('figure', { class: 'shot', onclick: (e: Event) => {
-        if ((e.target as HTMLElement).closest('button')) return;
-        (e.currentTarget as HTMLElement).classList.toggle('show-actions');
-      } }, img,
-        h('div', { class: 'shot-actions' },
-          h('button', { class: 'chip', onclick: () => pickPhoto(i) }, '差し替え'),
-          h('button', { class: 'chip quiet', onclick: () => removePhoto(i) }, '外す'))));
+      // 写真をタップすると画面いっぱいに大きく見る。差し替え・外すはその画面の下に（2026-11-29）
+      slots.push(h('figure', { class: 'shot', onclick: () => viewPhotos(i) }, img));
     } else if (i === day.photos.length) {
       slots.push(h('div', { class: 'shot empty-wrap' },
         h('button', { class: 'shot empty-shot', onclick: () => pickPhoto(i) },
@@ -386,6 +381,15 @@ function pickPhoto(slot: number) {
     if (old) await store.deletePhoto(old.id);
   };
   input.click();
+}
+
+async function viewPhotos(start: number) {
+  const urls = (await Promise.all(day.photos.map((p) => photoUrl(p.id)))).filter((u): u is string => !!u);
+  if (!urls.length) return;
+  openViewer(urls, Math.min(start, urls.length - 1), [
+    { label: '差し替え', run: (i) => pickPhoto(i) },
+    { label: '外す', quiet: true, run: (i) => removePhoto(i) },
+  ]);
 }
 
 function photoStatus(msg: string) {
