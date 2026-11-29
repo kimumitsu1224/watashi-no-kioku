@@ -9,6 +9,8 @@ export const SCOPE = {
   drive: 'https://www.googleapis.com/auth/drive.appdata',
   /** カレンダーの予定を見る＋ToDoを予定として書き込む（2026-11-29 見るだけから広げた） */
   calendar: 'https://www.googleapis.com/auth/calendar.events',
+  /** カレンダーの一覧（家族共有などほかのカレンダーも読むため、2026-11-29） */
+  calendarList: 'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
   /** メールの件名・日時など（本文は見えない） */
   gmail: 'https://www.googleapis.com/auth/gmail.metadata',
   /** フォトは、選んだ写真だけ */

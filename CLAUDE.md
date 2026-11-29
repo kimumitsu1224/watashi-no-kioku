@@ -56,9 +56,10 @@ https://claude.ai/artifact/Kv2kx5UbprSzrF3ZHZxQvo にある。
 ## Google カレンダー・Gmail・フォト（2026-11-28 実装）
 - ログインは同期と同じ1回でまとめて（権限：drive.appdata／calendar.events（2026-11-29 ToDoを書き込むため見るだけから広げた）／gmail.metadata／photospicker.mediaitems.readonly。どれも見るだけか専用の場所だけ）。ログイン画面でチェックを外された権限は黙って使わない。
 - 「今日のできごと」の下に、その日のカレンダーの予定と、その日に送ったメールの件名を「候補」として出す（点線のチップ）。タップしたものだけ日記に入り、札 Calendar／Mail が付く。自動では入れない（いらない予定まで入るのを避けるため。クロの判断、変えたければ言う）。入れたものは候補から消える。データは EventItem.src = 'calendar' | 'mail'。
+- カレンダーの候補は、メインだけでなく家族共有・購読など、Googleカレンダーで表示にしているカレンダー全部から読む（2026-11-29 kimumitsu「表示されるのとされないのがある、全て読み込んで」）。一覧を読むため権限 calendar.calendarlist.readonly を追加。何日も続く予定はどの日にも出す。同じ予定が2つのカレンダーにあれば1つにまとめる。
 - Gmail は件名だけ見える権限(gmail.metadata)なので日付で検索できない決まりがある → 最近送ったメールを新しい順に最大100通見て拾う。さかのぼれるのは2週間まで。Re:/Fw: は取る。
 - 「ベストショット」の空き枠に「Googleフォトから」。Google の写真選び画面（Photos Picker）で1枚選ぶ → いつもの補正画面 → 保存。ログインがまだなら1回目はログインだけ、もう一度押すと開く（窓が2つ続けて開くとブラウザに止められるため）。
-- Google Cloud 側：Calendar API・Gmail API・Photos Picker API を有効に、「データアクセス」に上の3つの権限を追加（カレンダーは calendar.events）。テストモードなので「確認されていないアプリ」の警告が出るが本人用なので進めてよい。
+- Google Cloud 側：Calendar API・Gmail API・Photos Picker API を有効に、「データアクセス」に権限を追加（calendar.events／calendar.calendarlist.readonly／gmail.metadata／photospicker.mediaitems.readonly）。テストモードなので「確認されていないアプリ」の警告が出るが本人用なので進めてよい。
 - 確認はにせ物のGoogle（カレンダー・Gmail・写真選び）＋ダミーで（scratchpad の t-google.cjs）。
 
 ## 23時の通知（2026-11-28 実装、方法は kimumitsu が選択）

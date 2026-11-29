@@ -26,23 +26,39 @@ function dayRange(date: string): [Date, Date] {
 
 const REMINDER = /日記(を)?書こう/;
 
+type CalEvent = { summary?: string; status?: string; start?: { date?: string; dateTime?: string }; extendedProperties?: { private?: Record<string, string> } };
+
+/** 読むカレンダー：自分の・家族共有・購読しているものなど、カレンダーの画面で表示にしているもの全部 */
+async function calendarIds(): Promise<string[]> {
+  if (!hasScope(SCOPE.calendarList)) return ['primary'];
+  const j = (await (await api('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=freeBusyReader&fields=items(id,selected,hidden)')).json()) as
+    { items?: { id: string; selected?: boolean; hidden?: boolean }[] };
+  const ids = (j.items ?? []).filter((c) => c.selected !== false && !c.hidden).map((c) => c.id);
+  return ids.length ? ids : ['primary'];
+}
+
 async function calendarTitles(date: string): Promise<string[]> {
   const [from, to] = dayRange(date);
   const q = new URLSearchParams({
     timeMin: from.toISOString(), timeMax: to.toISOString(),
-    singleEvents: 'true', orderBy: 'startTime', maxResults: '20',
+    singleEvents: 'true', orderBy: 'startTime', maxResults: '50',
     fields: 'items(summary,status,start,extendedProperties)',
   });
-  const j = (await (await api(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`)).json()) as
-    { items?: { summary?: string; status?: string; start?: { date?: string; dateTime?: string }; extendedProperties?: { private?: Record<string, string> } }[] };
-  return (j.items ?? [])
+  // カレンダーごとに読む。1つ読めなくても（共有をやめた等）ほかは出す
+  const lists = await Promise.all((await calendarIds()).map((id) =>
+    api(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(id)}/events?${q}`)
+      .then((r) => r.json() as Promise<{ items?: CalEvent[] }>)
+      .then((j) => j.items ?? [])
+      .catch((e) => { console.warn('カレンダーを1つ読めませんでした', id, e); return [] as CalEvent[]; })));
+  const startOf = (e: CalEvent) => e.start?.dateTime ?? e.start?.date ?? '';
+  return lists.flat()
     .filter((e) => e.status !== 'cancelled' && e.summary?.trim())
     // 23時の「日記書こう！」の呼びかけ用の予定は、できごとではないので出さない
     .filter((e) => !REMINDER.test(e.summary!))
     // このアプリが入れたToDoの予定は、ToDoのほうから「できごと」に出るので候補にしない
     .filter((e) => !e.extendedProperties?.private?.kioku)
-    // 前の日から続く終日の予定（旅行など）は、始まりの日だけに出す
-    .filter((e) => !e.start?.date || e.start.date === date)
+    // 終日の予定を先に、あとは時間の順（何日も続く予定は、どの日にも出す）
+    .sort((a, b) => startOf(a).localeCompare(startOf(b)))
     .map((e) => cut(e.summary!));
 }
 
@@ -161,12 +177,13 @@ const cache = new Map<string, Promise<Suggestion[]>>();
 
 /** その日の候補（カレンダー → メールの順、同じ文は1つに）。権限がないものは黙って飛ばす */
 export function suggestionsFor(date: string): Promise<Suggestion[]> {
-  const key = `${date}|${hasScope(SCOPE.calendar)}|${hasScope(SCOPE.gmail)}`;
+  const canCal = hasScope(SCOPE.calendar) || hasScope('https://www.googleapis.com/auth/calendar.events.readonly');
+  const key = `${date}|${canCal}|${hasScope(SCOPE.calendarList)}|${hasScope(SCOPE.gmail)}`;
   let p = cache.get(key);
   if (!p) {
     const quiet = <T,>(x: Promise<T[]>, what: string) => x.catch((e) => { console.warn(`${what}を読めませんでした`, e); return [] as T[]; });
     p = Promise.all([
-      hasScope(SCOPE.calendar) ? quiet(calendarTitles(date), 'カレンダー') : [],
+      canCal ? quiet(calendarTitles(date), 'カレンダー') : [],
       hasScope(SCOPE.gmail) ? quiet(sentSubjects(date), 'Gmail') : [],
     ]).then(([cal, mail]) => {
       const seen = new Set<string>();
