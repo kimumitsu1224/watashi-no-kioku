@@ -677,3 +677,20 @@ store.askPersist();
 load(today).catch((e) => {
   root.textContent = `開けませんでした：${(e as Error).message}`;
 });
+
+// ---- 新しい版が公開されていたら、自動で入れ替える（2026-11-29） ----
+// スマホのアプリは裏で開いたままになりがちで、公開しても古い画面のままになるため。
+// アプリに戻ってきたとき、公開中の index.html を見て、プログラムの名前（ハッシュ）が変わっていたら読み直す。
+async function checkNewVersion() {
+  const mine = document.querySelector<HTMLScriptElement>('script[type=module][src*="assets/"]')?.src;
+  if (!mine || !navigator.onLine) return;
+  try {
+    const html = await (await fetch(`./?v=${Date.now()}`, { cache: 'no-store' })).text();
+    const latest = /assets\/index-[\w-]+\.js/.exec(html)?.[0];
+    const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+    // 字を打っている最中・保存待ち・写真を見ている最中は入れ替えない（次に戻ってきたときにする）
+    if (latest && !mine.endsWith(latest) && !typing && saveTimer === undefined && !document.querySelector('.viewer, .ed-sheet')) location.reload();
+  } catch { /* 電波がなければ次の機会に */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkNewVersion(); });
+checkNewVersion();
