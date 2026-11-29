@@ -113,7 +113,7 @@ function render() {
     tab === 'diary'
       ? swipeDays(h('main', { class: 'sheet' }, secPhotos(), secEvents(), secThoughts(), secPeople(), diaryFooter()))
       : tab === 'todo'
-        ? h('main', { class: 'sheet' }, todoAdder(), ...todoLists())
+        ? h('main', { class: 'sheet' }, todoAdder(), upcomingBox(), ...todoLists())
         : h('main', { class: 'sheet' }, ...workView()),
     tabBar(),
   );
@@ -315,7 +315,10 @@ async function fillSuggest(box: HTMLElement) {
       h('span', { class: 'from-todo' }, SRC_TAG[s.src])));
   }
 }
-drive.onSignIn(() => { const b = document.getElementById('suggest'); if (b) fillSuggest(b); });
+drive.onSignIn(() => {
+  const b = document.getElementById('suggest'); if (b) fillSuggest(b);
+  const u = document.getElementById('upcoming'); const nu = upcomingBox(); if (u && nu) u.replaceWith(nu);
+});
 
 // 2. 思うこと（その日に感じたことを自由に。打ったそばから保存）
 function secThoughts() {
@@ -649,6 +652,36 @@ function todoRow(t: TodoItem, showDate: 'label' | 'left') {
       h('span', { class: 'todo-text' }, t.text)),
     h('span', { class: `due-tag due-${t.dueType}${urgent ? ' urgent' : ''}` }, t.done ? `${dayLabel(t.doneAt ?? t.date, today)}済み` : meta),
     delBtn(t.text, () => removeTodo(t.id)));
+}
+
+// ToDoを書きながら見られるように、Googleカレンダーの今日から1週間の予定（2026-11-30 kimumitsu）
+function upcomingBox() {
+  if (!drive.isConfigured()) return null;
+  const body = h('div', { class: 'upcoming-body' });
+  const box = h('section', { id: 'upcoming', class: 'sec tone-sky upcoming', hidden: true },
+    h('div', { class: 'sec-head' }, h('h2', {}, 'これからの予定'), h('span', { class: 'sec-hint' }, '1週間')), body);
+  if (!drive.hasToken()) return box;
+  const forToday = today;
+  google.upcomingEvents(forToday).then((list) => {
+    if (!box.isConnected || forToday !== today) return;
+    box.hidden = false;
+    if (!list.length) { body.append(h('p', { class: 'empty' }, '予定なし')); return; }
+    let cur = '';
+    let ul: HTMLElement | null = null;
+    for (const e of list) {
+      if (e.date !== cur) {
+        cur = e.date;
+        const [, m, d] = e.date.split('-').map(Number);
+        const rel = e.date === today ? '今日' : e.date === addDays(today, 1) ? '明日' : '';
+        body.append(h('p', { class: 'up-day' }, `${m}/${d}（${weekdayJa(e.date)}）`, rel ? h('span', { class: 'up-rel' }, rel) : null));
+        ul = h('ul', { class: 'up-list' });
+        body.append(ul);
+      }
+      const [, um, ud] = (e.until ?? '').split('-').map(Number);
+      ul!.append(h('li', {}, h('span', { class: 'up-time' }, e.time), h('span', { class: 'up-title' }, e.title, e.until ? h('span', { class: 'up-until' }, ` 〜${um}/${ud}`) : null)));
+    }
+  });
+  return box;
 }
 
 function todoLists() {

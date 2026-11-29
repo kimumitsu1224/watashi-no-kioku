@@ -62,6 +62,71 @@ async function calendarTitles(date: string): Promise<string[]> {
     .map((e) => cut(e.summary!));
 }
 
+// ---------- これからの予定（ToDoタブに1週間分、2026-11-30 kimumitsu） ----------
+
+export interface Upcoming { date: string; time: string; title: string; until?: string }
+type CalEventFull = CalEvent & { end?: { date?: string; dateTime?: string } };
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const localYmd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+const upcomingCache = new Map<string, { at: number; p: Promise<Upcoming[]> }>();
+
+/** 今日から days 日分の予定（表示中のカレンダー全部）。このアプリが入れたToDoの予定と23時の呼びかけは除く */
+export function upcomingEvents(today: string, days = 7): Promise<Upcoming[]> {
+  const canCal = hasScope(SCOPE.calendar) || hasScope('https://www.googleapis.com/auth/calendar.events.readonly');
+  if (!canCal) return Promise.resolve([]);
+  const key = `${today}|${days}|${hasScope(SCOPE.calendarList)}`;
+  const hit = upcomingCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.p;
+  const p = loadUpcoming(today, days).catch((e) => { console.warn('これからの予定を読めませんでした', e); upcomingCache.delete(key); return [] as Upcoming[]; });
+  upcomingCache.set(key, { at: Date.now(), p });
+  return p;
+}
+
+async function loadUpcoming(today: string, days: number): Promise<Upcoming[]> {
+  const [from] = dayRange(today);
+  const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + days);
+  const q = new URLSearchParams({
+    timeMin: from.toISOString(), timeMax: to.toISOString(),
+    singleEvents: 'true', orderBy: 'startTime', maxResults: '250',
+    fields: 'items(summary,status,start,end,extendedProperties)',
+  });
+  const lists = await Promise.all((await calendarIds()).map((id) =>
+    api(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(id)}/events?${q}`)
+      .then((r) => r.json() as Promise<{ items?: CalEventFull[] }>)
+      .then((j) => j.items ?? [])
+      .catch(() => [] as CalEventFull[])));
+  const seen = new Set<string>();
+  const out: Upcoming[] = [];
+  for (const e of lists.flat()) {
+    if (e.status === 'cancelled' || !e.summary?.trim() || REMINDER.test(e.summary) || e.extendedProperties?.private?.kioku) continue;
+    let item: Upcoming;
+    if (e.start?.date) {
+      // 終日：前から続いているものは今日の欄に。何日も続くものは「〜12/2」を添える
+      const lastDay = e.end?.date ? addDaysYmd(e.end.date, -1) : e.start.date;
+      item = { date: e.start.date < today ? today : e.start.date, time: '終日', title: cut(e.summary), until: lastDay > e.start.date ? lastDay : undefined };
+    } else {
+      const st = new Date(e.start?.dateTime ?? '');
+      if (isNaN(st.getTime())) continue;
+      const d = localYmd(st);
+      item = { date: d < today ? today : d, time: d < today ? '続き' : `${pad(st.getHours())}:${pad(st.getMinutes())}`, title: cut(e.summary) };
+    }
+    const k = `${item.date}|${item.time}|${item.title}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(item);
+  }
+  // 日付 → 終日・続き → 時刻の順
+  const rank = (t: string) => (t === '終日' ? '0' : t === '続き' ? '1' : `2${t}`);
+  return out.sort((a, b) => a.date.localeCompare(b.date) || rank(a.time).localeCompare(rank(b.time)));
+}
+
+function addDaysYmd(ymdStr: string, n: number) {
+  const [y, m, d] = ymdStr.split('-').map(Number);
+  return localYmd(new Date(y, m - 1, d + n));
+}
+
 // ---------- ToDo → カレンダー（2026-11-29 kimumitsu の決定） ----------
 // ToDo はぜんぶ 10:30〜10:45 の予定として入れる（終日の予定は表示が大きくてうるさいため）。
 //   この日にやる → その日の 10:30「やること」
