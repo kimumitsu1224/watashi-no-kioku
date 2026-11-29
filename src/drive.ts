@@ -59,6 +59,9 @@ function loadGis(): Promise<void> {
   return gisLoading;
 }
 
+/** Googleの部品を先に読んでおく（ボタンを押した瞬間にすぐログインの窓を出せるように） */
+export const preload = () => { if (isConfigured()) loadGis().catch(() => {}); };
+
 /** ログインして合鍵をもらう。ボタンを押したときに呼ぶ（勝手に窓を開けるとブラウザに止められるため） */
 export async function signIn(): Promise<void> {
   if (!isConfigured()) throw new Error('Googleの登録がまだです');

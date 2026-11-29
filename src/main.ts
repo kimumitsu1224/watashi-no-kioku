@@ -13,7 +13,7 @@ import * as sync from './sync.ts';
 import * as google from './google.ts';
 import * as notify from './notify.ts';
 import { openViewer } from './viewer.ts';
-import { SCOPES } from './google-config.ts';
+import { SCOPES, SCOPE as SCOPES_BY } from './google-config.ts';
 import { openCalendar, pickDate } from './calendar.ts';
 import { flushWork, isWorkOpen, loadWork, workTitle, workView } from './work.ts';
 
@@ -62,12 +62,19 @@ async function persist() {
 }
 
 // ---- ToDo の保存（1件ずつすぐ保存） ----
+// ToDo を書いた・チェックした・消したときに合鍵が切れていたら、その操作をきっかけにログインし直して
+// Googleカレンダーへすぐ伝える（ボタンを押した瞬間でないとブラウザがログインの窓を止めるため、ここで呼ぶ。2026-11-30）
+function loginForTodo() {
+  if (drive.isConfigured() && !drive.hasToken() && everSynced) runSync(true);
+}
 async function saveTodo(t: TodoItem) {
+  loginForTodo();
   todos = todos.some((x) => x.id === t.id) ? todos.map((x) => (x.id === t.id ? t : x)) : [...todos, t];
   render();
   await store.putTodo(t);
 }
 async function removeTodo(id: string) {
+  loginForTodo();
   todos = todos.filter((x) => x.id !== id);
   render();
   await store.deleteTodo(id);
@@ -535,6 +542,8 @@ let syncMsg = '';
 let syncTimer: number | undefined;
 
 let reloginTried = false;
+let everSynced = false;
+store.getMeta<boolean>('everSynced').then((v) => { everSynced = !!v; if (v) drive.preload(); });
 async function runSync(interactive: boolean) {
   try {
     // 合鍵がないとき、または前の合鍵に新しく足した権限（ToDo→カレンダーなど）が入っていないときは、
@@ -551,9 +560,14 @@ async function runSync(interactive: boolean) {
     const t = new Date();
     syncMsg = `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')} に同期しました` + (r.up + r.down + r.removed ? `（送る${r.up}・受け取る${r.down}・消す${r.removed}）` : '');
     await store.setMeta('everSynced', true);
+    everSynced = true;
     // ToDo を Google カレンダーにも伝える（失敗しても同期の結果はそのまま見せる）
-    try { await google.pushTodosToCalendar(await store.allTodos()); }
-    catch (e) { console.warn('ToDoをカレンダーに入れられませんでした', e); syncMsg += '（ToDoをカレンダーに入れられませんでした）'; }
+    // 何が起きたかを同期のところに出す（黙って何もしないと、入らない理由がわからないため）
+    if (!drive.hasScope(SCOPES_BY.calendar)) syncMsg += '（ToDoをカレンダーに入れるには、Googleの許可画面でカレンダーにチェックを）';
+    else {
+      try { const n = await google.pushTodosToCalendar(await store.allTodos()); if (n) syncMsg += `（ToDo ${n}件をカレンダーへ）`; }
+      catch (e) { console.warn('ToDoをカレンダーに入れられませんでした', e); syncMsg += `（ToDoをカレンダーに入れられませんでした：${(e as Error).message}）`; }
+    }
     // 受け取ったものがあれば画面を読み直す（字を打っている最中は邪魔しない）
     const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
     if (r.down + r.removed > 0 && !typing) await load(date, { keepScroll: true });
