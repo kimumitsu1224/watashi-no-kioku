@@ -1,11 +1,14 @@
 // オフラインでも開けるように、一度読んだファイルを端末にとっておく。
-const CACHE = 'nikki-v1';
+const CACHE = 'nikki-v2';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  // 画面の本体（index.html）は、ブラウザの一時置き場（GitHub Pages は10分とっておく）を使わず、毎回取りに行く。
+  // そうしないと公開してから10分ほど古い画面が出る（2026-11-29 iPhone で古いままだった）。
+  const req = e.request.mode === 'navigate' ? new Request(e.request.url, { cache: 'no-cache' }) : e.request;
   e.respondWith(
-    fetch(e.request)
+    fetch(req)
       .then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return res; })
       .catch(() => caches.match(e.request).then((r) => r || caches.match('./')))
   );
