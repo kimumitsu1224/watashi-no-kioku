@@ -163,7 +163,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
 .seg { display: flex; border: 1px solid var(--glass-edge); background: var(--glass-strong); border-radius: 12px; overflow: hidden; flex: 1; min-width: 200px; padding: 3px; gap: 3px; }
 .seg button { flex: 1; border: none; background: none; border-radius: 9px; min-height: 38px; font-size: 14px; color: var(--ink-2); }
 .seg button.on.work { background: var(--work); color: var(--glass-strong); font-weight: 700; }
-.seg button.on.private { background: var(--private); color: var(--glass-strong); font-weight: 700; } /* 仕事と同じく白抜き・輪郭なし（2026-11-29 kimumitsu） */
+.seg button.on.private { background: #8cc25a; color: var(--glass-strong); font-weight: 700; } /* 仕事と同じく白抜き・輪郭なし（2026-11-29 kimumitsu） */
 
 /* ToDo */
 .todo-form { gap: 12px; }
