@@ -169,7 +169,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
 .todo-form { gap: 12px; }
 .due-seg { min-width: 0; }
 .seg button.on.due-on { background: var(--sky-ink); color: var(--glass-strong); font-weight: 700; }
-.seg button.on.due-by { background: var(--pink); color: var(--pink-ink); font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--pink-ink); }
+.seg button.on.due-by { background: #d47fa2; color: var(--glass-strong); font-weight: 700; } /* 白抜き・輪郭なし、色はいまのピンク系（2026-11-29 kimumitsu） */
 .when { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .date-pick { position: relative; display: inline-flex; align-items: center; gap: 4px; }
 .date-pick::after { content: "▾"; font-size: 10px; }
