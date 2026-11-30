@@ -423,3 +423,32 @@ body.viewer-open { overflow: hidden; }
 .up-time { flex: none; width: 3.2em; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .up-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .up-until { color: var(--ink-2); font-size: 11px; }
+
+/* ToDoタブ：左に1週間の予定、右にToDo（2026-11-30 kimumitsu）。予定が出ないときは右だけを横いっぱい */
+.todo-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: start; }
+.todo-split:not(:has(#upcoming:not([hidden]))) { grid-template-columns: minmax(0, 1fr); }
+.todo-right { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.todo-split .sec { padding: 10px 10px 12px; gap: 6px; }
+.todo-split .sec-head { gap: 4px; }
+.todo-split .sec-head h2 { font-size: 15px; }
+.todo-split .sec-hint { display: none; }
+.todo-split .up-list li { gap: 4px; font-size: 12px; }
+.todo-split .up-time { width: 2.9em; font-size: 11px; }
+.todo-split .upcoming .up-day { font-size: 12px; }
+.todo-split .empty { font-size: 12px; margin: 0; }
+/* 狭い列のToDo：チェックと文字、その下に日付の札、右に× */
+.todo-split .todo { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "check del" "tag del"; column-gap: 2px; min-height: 0; padding: 4px 0; }
+.todo-split .check { grid-area: check; min-height: 30px; gap: 6px; font-size: 13px; line-height: 1.4; }
+.todo-split .box { width: 20px; height: 20px; border-radius: 6px; }
+.todo-split .check input:checked + .box::after { width: 5px; height: 9px; }
+.todo-split .due-tag { grid-area: tag; justify-self: start; margin-left: 26px; font-size: 11px; padding: 0 8px; }
+.todo-split .del { grid-area: del; width: 28px; height: 28px; font-size: 16px; align-self: center; }
+
+/* 一番上の記入欄を小さく：「この日にやる／この日までに」と日付のボタンを詰める（2026-11-30 kimumitsu） */
+.todo-form { gap: 8px; padding: 10px 12px 12px; }
+.todo-form .adder input { min-height: 38px; padding: 6px 10px; }
+.todo-form .add-btn { width: 38px; min-height: 38px; font-size: 20px; }
+.todo-form .when { gap: 4px; }
+.todo-form .chip { min-height: 28px; padding: 2px 9px; font-size: 12px; }
+.todo-form .seg { min-width: 150px; flex: 1; padding: 2px; gap: 2px; border-radius: 10px; }
+.todo-form .seg button { min-height: 26px; font-size: 12px; border-radius: 8px; padding: 0 4px; white-space: nowrap; }

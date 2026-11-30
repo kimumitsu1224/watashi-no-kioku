@@ -113,7 +113,7 @@ function render() {
     tab === 'diary'
       ? swipeDays(h('main', { class: 'sheet' }, secPhotos(), secEvents(), secThoughts(), secPeople(), diaryFooter()))
       : tab === 'todo'
-        ? h('main', { class: 'sheet' }, todoAdder(), upcomingBox(), ...todoLists())
+        ? todoScreen()
         : h('main', { class: 'sheet' }, ...workView()),
     tabBar(),
   );
@@ -635,8 +635,8 @@ function todoAdder() {
       quick('今日', quickDays[0]), quick('明日', quickDays[1]), quick('明後日', quickDays[2]),
       h('button', { type: 'button', id: 'todo-date', class: other ? 'chip on date-pick' : 'chip quiet date-pick',
         onclick: () => pickDate({ current: newDate, today, onPick: (d) => { newDate = d; render(); } }) },
-        other ? dayLabel(newDate, today) : '日付')),
-    seg);
+        other ? dayLabel(newDate, today) : '日付'),
+      seg));
 }
 
 function todoRow(t: TodoItem, showDate: 'label' | 'left') {
@@ -682,6 +682,16 @@ function upcomingBox() {
     }
   });
   return box;
+}
+
+// 左に1週間の予定、右にふだんのToDo（2026-11-30 kimumitsu「下に行って見えないのがおしい」）。済みは下に横いっぱい
+function todoScreen() {
+  const lists = todoLists();
+  const done = lists.pop()!;
+  const up = upcomingBox();
+  return h('main', { class: 'sheet' }, todoAdder(),
+    h('div', { class: 'todo-split' }, up, h('div', { class: 'todo-right' }, ...lists)),
+    done);
 }
 
 function todoLists() {
