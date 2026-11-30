@@ -425,20 +425,33 @@ function thoughtsView(sec: HTMLElement, show: () => void) {
     editingThoughts = true;
     show();
     const t = sec.querySelector<HTMLTextAreaElement>('#thoughts');
-    if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+    if (!t) return;
+    const toEnd = () => t.setSelectionRange(t.value.length, t.value.length);
+    t.focus();
+    toEnd();
+    // 長押しの名残りで文字が選ばれてしまう端末があるので、少しあとにもう一度カーソルを最後へ
+    setTimeout(toEnd, 80);
+    setTimeout(toEnd, 250);
   };
-  // 長押し（0.5秒、指がほとんど動かないとき）で書き直す。スクロールの指とは区別する
-  let timer = 0, x0 = 0, y0 = 0;
-  const stop = () => { clearTimeout(timer); timer = 0; view.classList.remove('pressing'); };
+  // 長押し（0.5秒、指がほとんど動かないとき）で書き直す。スクロールの指とは区別する。
+  // 0.5秒たったら色とブルッで知らせ、指を離した瞬間に入力欄へ（押したまま切り替えると、
+  // 長押しが入力欄に伝わって文字の範囲選びになってしまうため。2026-11-30）
+  let timer = 0, armed = false, x0 = 0, y0 = 0;
+  const stop = () => { clearTimeout(timer); timer = 0; armed = false; view.classList.remove('pressing', 'armed'); };
   view.addEventListener('pointerdown', (e) => {
     x0 = e.clientX; y0 = e.clientY;
     view.classList.add('pressing');
-    timer = window.setTimeout(() => { stop(); navigator.vibrate?.(15); edit(); }, 500);
+    timer = window.setTimeout(() => { timer = 0; armed = true; view.classList.add('armed'); navigator.vibrate?.(15); }, 500);
   });
-  view.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) stop(); });
-  view.addEventListener('pointerup', stop);
+  view.addEventListener('pointermove', (e) => { if ((timer || armed) && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) stop(); });
+  view.addEventListener('pointerup', (e) => {
+    const go = armed;
+    stop();
+    if (go) { e.preventDefault(); window.getSelection()?.removeAllRanges(); setTimeout(edit, 0); }
+  });
   view.addEventListener('pointercancel', stop);
-  view.addEventListener('pointerleave', stop);
+  view.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') stop(); });
+  view.addEventListener('selectstart', (e) => e.preventDefault());
   view.addEventListener('contextmenu', (e) => e.preventDefault());
   view.addEventListener('dblclick', edit); // パソコンではダブルクリックでも
   view.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); edit(); } });
