@@ -29,12 +29,23 @@ const REMINDER = /日記(を)?書こう/;
 type CalEvent = { summary?: string; status?: string; start?: { date?: string; dateTime?: string }; extendedProperties?: { private?: Record<string, string> } };
 
 /** 読むカレンダー：自分の・家族共有・購読しているものなど、カレンダーの画面で表示にしているもの全部 */
+// Googleカレンダーの予定の色（予定ごとに色を変えたとき colorId で来る。今の画面の色）
+const EVENT_COLORS: Record<string, string> = {
+  '1': '#7986cb', '2': '#33b679', '3': '#8e24aa', '4': '#e67c73', '5': '#f6bf26', '6': '#f4511e',
+  '7': '#039be5', '8': '#616161', '9': '#3f51b5', '10': '#0b8043', '11': '#d50000',
+};
+
+/** 表示にしているカレンダーと、その色 */
+async function calendars(): Promise<{ id: string; color?: string }[]> {
+  if (!hasScope(SCOPE.calendarList)) return [{ id: 'primary' }];
+  const j = (await (await api('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=freeBusyReader&fields=items(id,selected,hidden,backgroundColor)')).json()) as
+    { items?: { id: string; selected?: boolean; hidden?: boolean; backgroundColor?: string }[] };
+  const list = (j.items ?? []).filter((c) => c.selected !== false && !c.hidden).map((c) => ({ id: c.id, color: c.backgroundColor }));
+  return list.length ? list : [{ id: 'primary' }];
+}
+
 async function calendarIds(): Promise<string[]> {
-  if (!hasScope(SCOPE.calendarList)) return ['primary'];
-  const j = (await (await api('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=freeBusyReader&fields=items(id,selected,hidden)')).json()) as
-    { items?: { id: string; selected?: boolean; hidden?: boolean }[] };
-  const ids = (j.items ?? []).filter((c) => c.selected !== false && !c.hidden).map((c) => c.id);
-  return ids.length ? ids : ['primary'];
+  return (await calendars()).map((c) => c.id);
 }
 
 async function calendarTitles(date: string): Promise<string[]> {
@@ -64,8 +75,9 @@ async function calendarTitles(date: string): Promise<string[]> {
 
 // ---------- これからの予定（ToDoタブに1週間分、2026-11-30 kimumitsu） ----------
 
-export interface Upcoming { date: string; time: string; title: string; until?: string }
-type CalEventFull = CalEvent & { end?: { date?: string; dateTime?: string } };
+export interface Upcoming { date: string; time: string; title: string; until?: string; color?: string }
+
+type CalEventFull = CalEvent & { end?: { date?: string; dateTime?: string }; colorId?: string };
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const localYmd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -90,13 +102,14 @@ async function loadUpcoming(today: string, days: number): Promise<Upcoming[]> {
   const q = new URLSearchParams({
     timeMin: from.toISOString(), timeMax: to.toISOString(),
     singleEvents: 'true', orderBy: 'startTime', maxResults: '250',
-    fields: 'items(summary,status,start,end,extendedProperties)',
+    fields: 'items(summary,status,start,end,extendedProperties,colorId)',
   });
-  const lists = await Promise.all((await calendarIds()).map((id) =>
-    api(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(id)}/events?${q}`)
+  // 色：予定に色が付いていればその色、なければカレンダーの色
+  const lists = await Promise.all((await calendars()).map((c) =>
+    api(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(c.id)}/events?${q}`)
       .then((r) => r.json() as Promise<{ items?: CalEventFull[] }>)
-      .then((j) => j.items ?? [])
-      .catch(() => [] as CalEventFull[])));
+      .then((j) => (j.items ?? []).map((e) => ({ ...e, color: (e.colorId && EVENT_COLORS[e.colorId]) || c.color })))
+      .catch(() => [] as (CalEventFull & { color?: string })[])));
   const seen = new Set<string>();
   const out: Upcoming[] = [];
   for (const e of lists.flat()) {
@@ -105,12 +118,12 @@ async function loadUpcoming(today: string, days: number): Promise<Upcoming[]> {
     if (e.start?.date) {
       // 終日：前から続いているものは今日の欄に。何日も続くものは「〜12/2」を添える
       const lastDay = e.end?.date ? addDaysYmd(e.end.date, -1) : e.start.date;
-      item = { date: e.start.date < today ? today : e.start.date, time: '終日', title: cut(e.summary), until: lastDay > e.start.date ? lastDay : undefined };
+      item = { date: e.start.date < today ? today : e.start.date, time: '終日', title: cut(e.summary), until: lastDay > e.start.date ? lastDay : undefined, color: e.color };
     } else {
       const st = new Date(e.start?.dateTime ?? '');
       if (isNaN(st.getTime())) continue;
       const d = localYmd(st);
-      item = { date: d < today ? today : d, time: d < today ? '続き' : `${pad(st.getHours())}:${pad(st.getMinutes())}`, title: cut(e.summary) };
+      item = { date: d < today ? today : d, time: d < today ? '続き' : `${pad(st.getHours())}:${pad(st.getMinutes())}`, title: cut(e.summary), color: e.color };
     }
     const k = `${item.date}|${item.time}|${item.title}`;
     if (seen.has(k)) continue;

@@ -452,3 +452,6 @@ body.viewer-open { overflow: hidden; }
 .todo-form .chip { min-height: 28px; padding: 2px 9px; font-size: 12px; }
 .todo-form .seg { min-width: 150px; flex: 1; padding: 2px; gap: 2px; border-radius: 10px; }
 .todo-form .seg button { min-height: 26px; font-size: 12px; border-radius: 8px; padding: 0 4px; white-space: nowrap; }
+
+/* これからの予定：Googleカレンダーと同じ色分けで、読めるようにやや濃いめ（2026-11-30 kimumitsu） */
+.up-title[style] { color: color-mix(in srgb, var(--cal) 68%, #1c2430); font-weight: 600; }

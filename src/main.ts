@@ -678,7 +678,7 @@ function upcomingBox() {
         body.append(ul);
       }
       const [, um, ud] = (e.until ?? '').split('-').map(Number);
-      ul!.append(h('li', {}, h('span', { class: 'up-time' }, e.time), h('span', { class: 'up-title' }, e.title, e.until ? h('span', { class: 'up-until' }, ` 〜${um}/${ud}`) : null)));
+      ul!.append(h('li', {}, h('span', { class: 'up-time' }, e.time), h('span', { class: 'up-title', style: e.color && /^#[0-9a-f]{3,8}$/i.test(e.color) ? `--cal:${e.color}` : null }, e.title, e.until ? h('span', { class: 'up-until' }, ` 〜${um}/${ud}`) : null)));
     }
   });
   return box;
