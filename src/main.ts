@@ -558,8 +558,8 @@ function secPeople() {
     day.people.length
       ? h('ul', { class: 'people' }, ...day.people.map((p) =>
           h('li', { class: 'person' },
-            h('button', { class: `kind ${p.kind}`, title: 'タップで切り替え', onclick: () => flip(p) }, p.kind === 'work' ? '仕事' : 'プライベート'),
-            h('span', { class: 'p-name' }, p.name),
+            // 仕事/プライベートは札を付けず、名前の色で見分ける（仕事＝青、プライベート＝緑。2026-11-30 kimumitsu）。名前をタップで切り替え
+            h('button', { class: `p-name ${p.kind}`, title: `${p.kind === 'work' ? '仕事' : 'プライベート'}（タップで切り替え）`, 'aria-label': `${p.name}（${p.kind === 'work' ? '仕事' : 'プライベート'}）`, onclick: () => flip(p) }, p.name),
             h('span', { class: 'p-desc' }, p.desc),
             delBtn(p.name, () => commit({ ...day, people: day.people.filter((x) => x.id !== p.id) })))))
       : null,

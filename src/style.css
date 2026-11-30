@@ -157,6 +157,9 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
 .kind.work { background: var(--work-soft); color: var(--work); }
 .kind.private { background: var(--private-soft); color: var(--private); }
 .p-name { font-weight: 700; }
+button.p-name { border: none; background: none; padding: 0; font: inherit; font-weight: 700; text-align: left; }
+.p-name.work { color: var(--work); }
+.p-name.private { color: #5a8a26; }
 .p-desc { flex: 1; color: var(--ink-2); font-size: 14px; min-width: 6em; overflow-wrap: anywhere; }
 .person-form { display: flex; flex-direction: column; gap: 8px; }
 .pf-row { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
