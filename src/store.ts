@@ -1,10 +1,10 @@
 // 端末の中のデータベース（IndexedDB）に日記と写真をしまう係。
-// たとえると、days が日記帳の本体、photos が写真用の別ポケット、people が名刺ホルダー、todos が別冊のToDo手帳、projects と files が仕事ファイルと添付フォルダ。
+// たとえると、days が日記帳の本体、photos が写真用の別ポケット、people が名刺ホルダー、todos が別冊のToDo手帳、projects と files が仕事ファイルと添付フォルダ、memos がメモ帳（お酒・人・アイデア）。
 
-import { type Day, type FileRec, type Kind, type Project, type TodoItem, normalizeDay } from './model.ts';
+import { type Day, type FileRec, type Kind, type Memo, type Project, type TodoItem, normalizeDay } from './model.ts';
 
 const DB_NAME = 'tsuzuku-nikki'; // 名前は「わたしのきおく」に変えたが、保存場所の名前はそのまま（変えると今までのデータが見えなくなる）
-const DB_VER = 4;
+const DB_VER = 5; // 5：メモ（memos）を追加 2026-11-30
 
 export interface PersonCard {
   name: string;
@@ -29,6 +29,7 @@ function open(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains('todos')) db.createObjectStore('todos', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' }).createIndex('projectId', 'projectId');
+        if (!db.objectStoreNames.contains('memos')) db.createObjectStore('memos', { keyPath: 'id' });
         // 同期用：この端末で消したものの控え（鍵 → 消した時刻）と、同期の覚え書き
         if (!db.objectStoreNames.contains('deleted')) db.createObjectStore('deleted');
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
@@ -81,6 +82,10 @@ export const getFile = (id: string) => run<FileRec | undefined>('files', 'readon
 export const allFiles = () => run<FileRec[]>('files', 'readonly', (s) => s.getAll());
 export const filesOf = (projectId: string) =>
   run<FileRec[]>('files', 'readonly', (s) => s.index('projectId').getAll(projectId));
+
+export const allMemos = () => run<Memo[]>('memos', 'readonly', (s) => s.getAll());
+export const putMemo = (m: Memo) => run('memos', 'readwrite', (s) => s.put(m)).then(onChange);
+export const deleteMemo = (id: string) => run('memos', 'readwrite', (s) => s.delete(id)).then(() => markDeleted(`memo:${id}`));
 
 export const getPhoto = (id: string) => run<Blob | undefined>('photos', 'readonly', (s) => s.get(id));
 export const putPhoto = (id: string, blob: Blob) => run('photos', 'readwrite', (s) => s.put(blob, id)).then(onChange);
@@ -137,6 +142,7 @@ export const rawPut = {
   photo: (id: string, blob: Blob) => run('photos', 'readwrite', (s) => s.put(blob, id)),
   project: (p: Project) => run('projects', 'readwrite', (s) => s.put(p)),
   file: (f: FileRec) => run('files', 'readwrite', (s) => s.put(f)),
+  memo: (m: Memo) => run('memos', 'readwrite', (s) => s.put(m)),
 };
 /** ほかの端末で消されたものを消す（消した控えは残さない） */
 export const rawDelete = {
@@ -146,6 +152,7 @@ export const rawDelete = {
   photo: (id: string) => run('photos', 'readwrite', (s) => s.delete(id)),
   project: (id: string) => run('projects', 'readwrite', (s) => s.delete(id)),
   file: (id: string) => run('files', 'readwrite', (s) => s.delete(id)),
+  memo: (id: string) => run('memos', 'readwrite', (s) => s.delete(id)),
 };
 
 /** ブラウザに「勝手に消さないで」と頼む（効くかは端末しだい） */

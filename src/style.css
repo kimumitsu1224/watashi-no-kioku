@@ -455,3 +455,49 @@ body.viewer-open { overflow: hidden; }
 
 /* これからの予定：Googleカレンダーと同じ色分けで、読めるようにやや濃いめ（2026-11-30 kimumitsu） */
 .up-title[style] { color: color-mix(in srgb, var(--cal) 68%, #1c2430); font-weight: 600; }
+
+/* ===== メモタブ（2026-11-30 kimumitsu、キープの代わり） ===== */
+.memo-top { gap: 8px; padding: 10px 12px 12px; }
+.memo-search input { width: 100%; border: 1px solid var(--glass-edge); background: var(--glass-strong); border-radius: 12px; padding: 8px 12px; min-height: 40px; font-size: 15px; }
+.memo-top .chip { min-height: 28px; padding: 2px 10px; font-size: 12px; }
+.drink-types { padding-top: 2px; border-top: 1px dashed var(--line); }
+.memo-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.tag { border: none; background: none; color: var(--sky-ink); font-size: 12px; padding: 2px 0; }
+.new-memos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.new-memo { min-height: 40px; border-radius: 12px; border: 1.5px dashed color-mix(in srgb, var(--tone-ink) 50%, transparent); background: color-mix(in srgb, var(--tone) 60%, transparent); color: var(--tone-ink); font-weight: 700; font-size: 13px; white-space: nowrap; }
+.import-btn { align-self: center; font-size: 12px; min-height: 28px; }
+.memo-results { display: flex; flex-direction: column; gap: 8px; }
+.memo-count { margin: 0; font-size: 12px; color: var(--ink-2); text-align: right; }
+.memo-list { gap: 8px; }
+.memo-card { width: 100%; text-align: left; color: var(--ink); gap: 3px; padding: 10px 14px 12px; }
+.mc-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
+.mc-date { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--tone-ink); letter-spacing: .03em; }
+.mc-type { background: var(--glass-strong); color: var(--tone-ink); border-radius: 999px; padding: 0 8px; font-size: 11px; }
+.mc-photo { margin-left: auto; color: var(--tone-ink); }
+.mc-title { font: 700 16px var(--font-head); overflow-wrap: anywhere; }
+.mc-drinks { display: flex; flex-direction: column; gap: 1px; font-size: 13px; line-height: 1.5; }
+.mc-drink { overflow-wrap: anywhere; }
+.mc-drink::before { content: "■ "; color: color-mix(in srgb, var(--tone-ink) 55%, transparent); font-size: 10px; }
+.mc-drink.hit { background: color-mix(in srgb, var(--sun) 80%, transparent); border-radius: 4px; }
+.mc-drink .fav, .fav-btn.on { color: var(--pink-ink); font-weight: 700; }
+.mc-drink .fav { margin-right: 2px; }
+.mc-origin { color: var(--ink-2); font-size: 12px; }
+.mc-sub { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.mc-sub.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sec input[id^="mm-"], .drink input, .memo-area, #mm-import {
+  border: 1px solid var(--glass-edge); background: var(--glass-strong); border-radius: 12px; padding: 8px 12px; min-height: 40px; min-width: 0; width: 100%; font: inherit; color: var(--ink);
+}
+.memo-area, #mm-import { resize: none; line-height: 1.6; overflow: hidden; }
+#mm-import { overflow: auto; resize: vertical; font-size: 13px; }
+.drink { gap: 6px; padding: 10px 10px 12px; }
+.dk-row { display: flex; gap: 6px; align-items: center; }
+.drink .dk-name { font-weight: 700; }
+.drink .dk-origin { flex: 0 0 5.5em; }
+.dk-at { color: var(--ink-2); }
+.drink .memo-area { font-size: 13px; min-height: 36px; }
+.fav-btn { width: 36px; height: 36px; flex: none; border-radius: 50%; border: 1px solid var(--line); background: var(--glass-strong); color: color-mix(in srgb, var(--ink-2) 50%, transparent); font-size: 18px; }
+.fav-btn.on { background: var(--pink); border-color: transparent; }
+.memo-photo-btn { border: none; padding: 0; background: none; align-self: flex-start; }
+.memo-photo { display: block; max-width: 100%; max-height: 220px; border-radius: 12px; }
+.memo-actions { display: flex; justify-content: center; }
+.event-link { border: none; background: none; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }

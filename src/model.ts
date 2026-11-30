@@ -272,3 +272,171 @@ export function tapHeart(current: number, n: number): number {
 export function heartDays(days: Day[]): Day[] {
   return days.filter((d) => d.hearts > 0).sort((a, b) => b.hearts - a.hearts || b.date.localeCompare(a.date));
 }
+
+// ================= メモ（2026-11-30 kimumitsu「Googleキープの代わりに自分仕様で」） =================
+// 3種類：お酒の記録・出会った人・アイデア。
+// お酒は本人のキープの書き方に合わせて「1回のお店（日付・店@地名）＝1件、その中に何本も」。
+//   20241115　店の名前@地名
+//   ■銘柄　特定名称　限定など　◎（お気に入り）
+//   　蔵元@県
+//   　感想やスペック
+
+export type MemoKind = 'drink' | 'person' | 'idea';
+
+/** お店で飲んだ1本 */
+export interface Drink {
+  id: string;
+  /** 銘柄（特定名称・米・限定名なども全部ここに） */
+  name: string;
+  /** 蔵元 */
+  maker: string;
+  /** 県・産地 */
+  origin: string;
+  /** 感想・スペック（瓶火入れ1回など）。何行でも */
+  note: string;
+  /** ◎ お気に入り */
+  fav: boolean;
+}
+
+export interface Memo {
+  id: string;
+  kind: MemoKind;
+  /** その日（日記と結ぶ）YYYY-MM-DD */
+  date: string;
+  /** お酒＝店の名前／人＝名前／アイデア＝使わない（本文の1行目が見出し） */
+  title: string;
+  /** お酒＝種類（日本酒・焼酎・ウイスキーなど。キープでもノートを分けていた）／人＝肩書き・所属 */
+  sub: string;
+  /** お酒＝地名／人＝どこで会ったか */
+  place: string;
+  /** ひとこと・メモ・アイデア本文 */
+  body: string;
+  /** お酒：飲んだもの（何本でも） */
+  drinks?: Drink[];
+  photoId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export const MEMO_KINDS: Record<MemoKind, { label: string; icon: string; tone: string }> = {
+  drink: { label: 'お酒', icon: '🍶', tone: 'sun' },
+  person: { label: '人', icon: '👤', tone: 'aqua' },
+  idea: { label: 'アイデア', icon: '💡', tone: 'pink' },
+};
+
+/** お酒の種類（2026-11-30 kimumitsu「日本酒と焼酎、ウイスキーと分けてる」） */
+export const DRINK_TYPES = ['日本酒', '焼酎', 'ウイスキー', 'ワイン', 'ビール', 'その他'];
+
+export function newMemo(kind: MemoKind, date: string, drinkType = DRINK_TYPES[0]): Memo {
+  const now = Date.now();
+  return { id: uid(), kind, date, title: '', sub: kind === 'drink' ? drinkType : '', place: '', body: '', drinks: kind === 'drink' ? [] : undefined, createdAt: now, updatedAt: now };
+}
+
+export const newDrink = (): Drink => ({ id: uid(), name: '', maker: '', origin: '', note: '', fav: false });
+
+/** 一覧や日記に出す見出し */
+export function memoTitle(m: Memo): string {
+  if (m.kind === 'idea') return m.body.trim().split('\n')[0].trim();
+  if (m.kind === 'drink') return [m.title.trim(), m.place.trim()].filter(Boolean).join('@');
+  return m.title.trim();
+}
+
+const drinkText = (d: Drink) => [d.name, d.maker, d.origin, d.note].join(' ');
+
+export function isEmptyMemo(m: Memo): boolean {
+  return !m.title.trim() && (m.kind === 'drink' || !m.sub.trim()) && !m.place.trim() && !m.body.trim() && !m.photoId && !(m.drinks ?? []).some((d) => drinkText(d).trim() || d.fav);
+}
+
+/** 「#ワイン」のようなタグを拾う（重ならないように） */
+export function memoTags(m: Memo): string[] {
+  const text = `${m.title} ${m.sub} ${m.place} ${m.body} ${(m.drinks ?? []).map(drinkText).join(' ')}`;
+  return [...new Set([...text.matchAll(/[#＃]([^\s#＃、。,.!?！？]+)/g)].map((x) => x[1]))];
+}
+
+/** 探しやすくするため、全角半角・カタカナひらがな・大文字小文字の違いを無視する */
+export function foldText(s: string): string {
+  return s.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+}
+
+/** 検索：空白で区切った言葉が全部どこかに入っていれば当たり（日付 2026-11-30 / 11/30 / 20261130、「◎」でお気に入りも探せる） */
+export function matchMemo(m: Memo, query: string): boolean {
+  const words = foldText(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const [, mo, d] = m.date.split('-').map(Number);
+  const drinks = (m.drinks ?? []).map((x) => `${drinkText(x)}${x.fav ? ' ◎' : ''}`).join(' ');
+  const hay = foldText([m.title, m.sub, m.place, m.body, drinks, m.date, m.date.replaceAll('-', ''), `${mo}/${d}`, MEMO_KINDS[m.kind].label].join(' '));
+  return words.every((w) => hay.includes(w));
+}
+
+/** お酒の中で、検索に当たった1本（一覧で目立たせる用） */
+export function drinkHits(m: Memo, query: string): Set<string> {
+  const words = foldText(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return new Set();
+  return new Set((m.drinks ?? []).filter((d) => words.some((w) => foldText(`${drinkText(d)}${d.fav ? ' ◎' : ''}`).includes(w))).map((d) => d.id));
+}
+
+/** 新しい日付が上、同じ日なら新しく作ったものが上 */
+export function sortMemos(list: Memo[]): Memo[] {
+  return [...list].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+}
+
+/** その日の日記の「今日のできごと」に読み出す行（お酒と人だけ。コピーはしない） */
+export function memoEventsOn(list: Memo[], date: string): { id: string; text: string }[] {
+  return sortMemos(list)
+    .reverse()
+    .filter((m) => m.date === date && m.kind !== 'idea' && memoTitle(m))
+    .map((m) => {
+      if (m.kind === 'person') return { id: m.id, text: `${MEMO_KINDS.person.icon} ${memoTitle(m)}${m.sub.trim() ? `（${m.sub.trim()}）` : ''}` };
+      const n = (m.drinks ?? []).filter((d) => d.name.trim()).length;
+      return { id: m.id, text: `${MEMO_KINDS.drink.icon} ${memoTitle(m)}${n ? ` ${n}本` : ''}` };
+    });
+}
+
+/**
+ * キープに書いていたお酒メモを取り込む。
+ *   「8けたの日付 店@地名」で1件はじまり、「■」で1本はじまる。■の行の終わりの ◎ はお気に入り。
+ *   ■の次の「@」を含む行は 蔵元@県、そのほかの行は感想・スペック。
+ * 形に合わない行は、その件のひとこと（body）に残す（捨てない）。
+ */
+export function parseDrinkNotes(text: string, drinkType = DRINK_TYPES[0], now = Date.now()): Memo[] {
+  const out: Memo[] = [];
+  let cur: Memo | null = null;
+  let drink: Drink | null = null;
+  let k = 0;
+  const clean = (s: string) => s.replace(/[　\s]+/g, ' ').trim();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = clean(raw);
+    if (!line) continue;
+    const head = /^(\d{4})[./-]?(\d{2})[./-]?(\d{2})\s*(.*)$/.exec(line);
+    if (head) {
+      const [, y, mo, d, rest] = head;
+      const at = rest.lastIndexOf('@');
+      cur = { ...newMemo('drink', `${y}-${mo}-${d}`, drinkType), title: clean(at >= 0 ? rest.slice(0, at) : rest), place: at >= 0 ? clean(rest.slice(at + 1)) : '', createdAt: now + k, updatedAt: now + k };
+      k++;
+      drink = null;
+      out.push(cur);
+      continue;
+    }
+    if (!cur) continue;
+    if (/^[■□◆◇●・]/.test(line)) {
+      let name = clean(line.slice(1));
+      const fav = /[◎]$/.test(name);
+      if (fav) name = clean(name.replace(/[◎]$/, ''));
+      drink = { ...newDrink(), name, fav };
+      cur.drinks!.push(drink);
+      continue;
+    }
+    if (drink) {
+      if (!drink.maker && !drink.origin && !drink.note && line.includes('@')) {
+        const at = line.lastIndexOf('@');
+        drink.maker = clean(line.slice(0, at));
+        drink.origin = clean(line.slice(at + 1));
+      } else {
+        drink.note = drink.note ? `${drink.note}\n${line}` : line;
+      }
+    } else {
+      cur.body = cur.body ? `${cur.body}\n${line}` : line;
+    }
+  }
+  return out;
+}

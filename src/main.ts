@@ -16,9 +16,10 @@ import { openViewer } from './viewer.ts';
 import { SCOPES, SCOPE as SCOPES_BY } from './google-config.ts';
 import { openCalendar, pickDate } from './calendar.ts';
 import { flushWork, isWorkOpen, loadWork, workTitle, workView } from './work.ts';
+import { flushMemo, loadMemo, memoEventsFor, memoHeader, memoView, openMemo } from './memo.ts';
 
-type Tab = 'diary' | 'todo' | 'work';
-const tabFromHash = (): Tab => (location.hash === '#todo' ? 'todo' : location.hash === '#work' ? 'work' : 'diary');
+type Tab = 'diary' | 'todo' | 'memo' | 'work';
+const tabFromHash = (): Tab => (location.hash === '#todo' ? 'todo' : location.hash === '#work' ? 'work' : location.hash === '#memo' ? 'memo' : 'diary');
 
 // ---- 状態 ----
 let today = ymd(new Date());
@@ -89,18 +90,27 @@ async function load(d: string, opt: { keepScroll?: boolean } = {}) {
   day = existing ?? emptyDay(d);
   [dates, cards, todos] = await Promise.all([store.allDates(), store.allPeople(), store.allTodos()]);
   await loadWork(render);
+  await loadMemo(render, memoHooks);
   render();
   if (!opt.keepScroll) window.scrollTo({ top: 0 });
 }
 const hash = (s: string) => [...s].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7);
 
 function switchTab(t: Tab) {
+  if (tab === 'memo' && t !== 'memo') flushMemo();
   tab = t;
   flushWork();
   history.replaceState(null, '', `#${t}`);
   render();
   window.scrollTo({ top: 0 });
 }
+
+// メモタブから日記・ToDoへつなぐ
+const memoHooks = {
+  today: () => today,
+  goDiary: (d: string) => { tab = 'diary'; history.replaceState(null, '', '#diary'); load(d); },
+  addTodo: (text: string) => saveTodo({ id: uid(), text: text.slice(0, LIMITS.todoChars), dueType: 'on', date: today, done: false, createdAt: Date.now() }),
+};
 
 // ---- 画面 ----
 let headerEl: HTMLElement;
@@ -114,7 +124,9 @@ function render() {
       ? swipeDays(h('main', { class: 'sheet' }, secPhotos(), secEvents(), secThoughts(), secPeople(), diaryFooter()))
       : tab === 'todo'
         ? todoScreen()
-        : h('main', { class: 'sheet' }, ...workView()),
+        : tab === 'memo'
+          ? h('main', { class: 'sheet' }, ...memoView())
+          : h('main', { class: 'sheet' }, ...workView()),
     tabBar(),
   );
   renderHeader();
@@ -131,6 +143,15 @@ function renderHeader() {
         h('span', { class: 'brand-name' }, 'わたしのきおく'),
         h('span', { class: 'streak' }, w.sub)),
       h('h1', { class: isWorkOpen() ? 'page-title small' : 'page-title' }, w.title));
+    return;
+  }
+  if (tab === 'memo') {
+    const m = memoHeader();
+    headerEl.append(
+      h('div', { class: 'brand' },
+        h('span', { class: 'brand-name' }, 'わたしのきおく'),
+        h('span', { class: 'streak' }, m.sub)),
+      h('h1', { class: 'page-title' }, m.title));
     return;
   }
   if (tab === 'todo') {
@@ -219,6 +240,7 @@ function tabBar() {
   return h('nav', { class: 'tabbar', 'aria-label': '画面の切り替え' },
     btn('diary', '✎', '日記'),
     btn('todo', '☑', 'ToDo', n),
+    btn('memo', '✦', 'メモ'),
     btn('work', '▤', '仕事'));
 }
 
@@ -281,6 +303,11 @@ function secEvents() {
         h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '✓'),
         h('span', { class: 'event-text' }, t.text),
         h('span', { class: 'from-todo', title: 'ToDoでチェックを外すと消えます' }, 'ToDo'))),
+    ...memoEventsFor(date).map((e) =>
+      h('li', { class: 'event from-memo' },
+        h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '・'),
+        h('button', { class: 'event-text event-link', onclick: () => { switchTab('memo'); openMemo(e.id); } }, e.text),
+        h('span', { class: 'from-todo', title: 'メモで消すと消えます' }, 'Memo'))),
     ...day.events.map((e) =>
       h('li', { class: 'event' },
         h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '・'),
@@ -735,8 +762,8 @@ document.addEventListener('visibilitychange', () => {
     if (wasToday) load(t); else render();
   }
 });
-window.addEventListener('pagehide', () => { if (saveTimer !== undefined) persist(); flushWork(); });
-window.addEventListener('hashchange', () => { const t = tabFromHash(); if (t !== tab) { tab = t; render(); } });
+window.addEventListener('pagehide', () => { if (saveTimer !== undefined) persist(); flushWork(); flushMemo(); });
+window.addEventListener('hashchange', () => { const t = tabFromHash(); if (t !== tab) { if (tab === 'memo') flushMemo(); tab = t; render(); } });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.endsWith('claudeusercontent.com')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});

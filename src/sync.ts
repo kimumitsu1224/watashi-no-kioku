@@ -8,10 +8,10 @@
 
 import * as store from './store.ts';
 import * as drive from './drive.ts';
-import { normalizeDay, type Day, type FileRec, type Project, type TodoItem } from './model.ts';
+import { normalizeDay, type Day, type FileRec, type Memo, type Project, type TodoItem } from './model.ts';
 import { planSync, type LocalRec, type RemoteRec } from './sync-plan.ts';
 
-type Kind = 'day' | 'todo' | 'person' | 'photo' | 'project' | 'file';
+type Kind = 'day' | 'todo' | 'person' | 'photo' | 'project' | 'file' | 'memo';
 
 const splitKey = (key: string): [Kind, string] => {
   const i = key.indexOf(':');
@@ -19,7 +19,7 @@ const splitKey = (key: string): [Kind, string] => {
 };
 
 async function collectLocal(): Promise<Map<string, LocalRec>> {
-  const [days, todos, people, photoIds, projects, files] = await Promise.all([store.allDays(), store.allTodos(), store.allPeople(), store.allPhotoIds(), store.allProjects(), store.allFiles()]);
+  const [days, todos, people, photoIds, projects, files, memos] = await Promise.all([store.allDays(), store.allTodos(), store.allPeople(), store.allPhotoIds(), store.allProjects(), store.allFiles(), store.allMemos()]);
   const m = new Map<string, LocalRec>();
   for (const d of days) m.set(`day:${d.date}`, { v: normalizeDay(d).updatedAt });
   for (const t of todos) m.set(`todo:${t.id}`, { v: t.updatedAt ?? t.createdAt });
@@ -29,6 +29,7 @@ async function collectLocal(): Promise<Map<string, LocalRec>> {
   for (const p of projects) m.set(`project:${p.id}`, { v: p.updatedAt });
   // 添付も入れたら中身は変わらないので、入れた時刻を版にする
   for (const f of files) m.set(`file:${f.id}`, { v: f.addedAt });
+  for (const x of memos) m.set(`memo:${x.id}`, { v: x.updatedAt });
   return m;
 }
 
@@ -39,6 +40,7 @@ async function readLocal(key: string): Promise<Blob> {
   if (kind === 'todo') return json((await store.allTodos()).find((t) => t.id === id));
   if (kind === 'person') return json((await store.allPeople()).find((p) => p.name === id));
   if (kind === 'project') return json((await store.allProjects()).find((p) => p.id === id));
+  if (kind === 'memo') return json((await store.allMemos()).find((m) => m.id === id));
   if (kind === 'file') {
     const f = await store.getFile(id);
     if (!f) throw new Error(`添付が見つかりません: ${id}`);
@@ -68,6 +70,7 @@ async function writeLocal(key: string, blob: Blob, remoteId: string) {
   if (kind === 'day') return store.rawPut.day(normalizeDay(x as Day));
   if (kind === 'todo') return store.rawPut.todo(x as TodoItem);
   if (kind === 'project') return store.rawPut.project(x as Project);
+  if (kind === 'memo') return store.rawPut.memo(x as Memo);
   return store.rawPut.person(x as store.PersonCard);
 }
 

@@ -1,7 +1,7 @@
 // まるごと1つのファイルに書き出す／戻す。アプリが消えても日記が残るように。
 
 import * as store from './store.ts';
-import type { Day, FileRec, Project, TodoItem } from './model.ts';
+import type { Day, FileRec, Memo, Project, TodoItem } from './model.ts';
 
 interface BackupFile {
   app: 'tsuzuku-nikki';
@@ -11,6 +11,7 @@ interface BackupFile {
   people: store.PersonCard[];
   todos?: TodoItem[];
   projects?: Project[];
+  memos?: Memo[];
   files?: (Omit<FileRec, 'blob'> & { data: string })[];
   photos: Record<string, string>; // id -> data URL
 }
@@ -24,7 +25,7 @@ const toDataUrl = (b: Blob) =>
   });
 
 export async function exportBackup(): Promise<string> {
-  const [days, people, ids, todos, projects, fileRecs] = await Promise.all([store.allDays(), store.allPeople(), store.allPhotoIds(), store.allTodos(), store.allProjects(), store.allFiles()]);
+  const [days, people, ids, todos, projects, fileRecs, memos] = await Promise.all([store.allDays(), store.allPeople(), store.allPhotoIds(), store.allTodos(), store.allProjects(), store.allFiles(), store.allMemos()]);
   const files = [];
   for (const { blob, ...meta } of fileRecs) files.push({ ...meta, data: await toDataUrl(blob) });
   const photos: Record<string, string> = {};
@@ -32,7 +33,7 @@ export async function exportBackup(): Promise<string> {
     const b = await store.getPhoto(id);
     if (b) photos[id] = await toDataUrl(b);
   }
-  const data: BackupFile = { app: 'tsuzuku-nikki', version: 1, exportedAt: new Date().toISOString(), days, people, todos, projects, files, photos };
+  const data: BackupFile = { app: 'tsuzuku-nikki', version: 1, exportedAt: new Date().toISOString(), days, people, todos, projects, memos, files, photos };
   const json = JSON.stringify(data);
   const name = `kioku-backup-${new Date().toISOString().slice(0, 10)}.json`;
 
@@ -43,7 +44,7 @@ export async function exportBackup(): Promise<string> {
       const dl = await claude.use('downloads');
       if (dl) {
         await dl.save({ filename: name, data: new Blob([json], { type: 'application/json' }) });
-        return `日記${days.length}日分と仕事${projects.length}件を書き出しました。`;
+        return `日記${days.length}日分・仕事${projects.length}件・メモ${memos.length}件を書き出しました。`;
       }
     } catch {
       return '書き出しが取り消されました。';
@@ -54,7 +55,7 @@ export async function exportBackup(): Promise<string> {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  return `日記${days.length}日分と仕事${projects.length}件を書き出しました。`;
+  return `日記${days.length}日分・仕事${projects.length}件・メモ${memos.length}件を書き出しました。`;
 }
 
 function fromDataUrl(url: string): Blob {
@@ -76,6 +77,7 @@ export async function importBackup(file: File): Promise<number> {
   for (const p of data.people ?? []) await store.putPersonCard(p);
   for (const t of data.todos ?? []) await store.putTodo(t);
   for (const p of data.projects ?? []) await store.putProject(p);
+  for (const m of data.memos ?? []) await store.putMemo(m);
   for (const { data: url, ...meta } of data.files ?? []) await store.putFile({ ...meta, blob: fromDataUrl(url) });
   for (const d of data.days) await store.putDay(d);
   return data.days.length;
