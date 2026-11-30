@@ -89,6 +89,7 @@ export const onSignIn = (f: () => void) => { signInListeners.push(f); };
 export function signOut() {
   if (token) window.google?.accounts.oauth2.revoke(token.value);
   keepToken(null);
+  try { localStorage.removeItem('kioku-upcoming'); } catch { /* なし */ }
 }
 
 export async function api(url: string, init: RequestInit = {}): Promise<Response> {

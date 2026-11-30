@@ -655,16 +655,18 @@ function todoRow(t: TodoItem, showDate: 'label' | 'left') {
 }
 
 // ToDoを書きながら見られるように、Googleカレンダーの今日から1週間の予定（2026-11-30 kimumitsu）
+// 前に読んだ予定をこの端末に控えておき、開いた瞬間はそれを出す（読み込みを待つあいだに
+// 1列の画面が一瞬見えてしまうのを防ぐ。ログインが切れているあいだも最後に読んだ予定が見える）
+const UP_KEY = 'kioku-upcoming';
 function upcomingBox() {
   if (!drive.isConfigured()) return null;
   const body = h('div', { class: 'upcoming-body' });
-  const box = h('section', { id: 'upcoming', class: 'sec tone-sky upcoming', hidden: true },
+  let saved: google.Upcoming[] | null = null;
+  try { const j = JSON.parse(localStorage.getItem(UP_KEY) ?? 'null'); if (Array.isArray(j?.list)) saved = (j.list as google.Upcoming[]).filter((e) => e.date >= today && e.date < addDays(today, 7)); } catch { /* 控えなし */ }
+  const box = h('section', { id: 'upcoming', class: 'sec tone-sky upcoming', hidden: !drive.hasToken() && !saved },
     h('div', { class: 'sec-head' }, h('h2', {}, 'これからの予定'), h('span', { class: 'sec-hint' }, '1週間')), body);
-  if (!drive.hasToken()) return box;
-  const forToday = today;
-  google.upcomingEvents(forToday).then((list) => {
-    if (!box.isConnected || forToday !== today) return;
-    box.hidden = false;
+  const fill = (list: google.Upcoming[]) => {
+    clear(body);
     if (!list.length) { body.append(h('p', { class: 'empty' }, '予定なし')); return; }
     let cur = '';
     let ul: HTMLElement | null = null;
@@ -680,6 +682,15 @@ function upcomingBox() {
       const [, um, ud] = (e.until ?? '').split('-').map(Number);
       ul!.append(h('li', {}, h('span', { class: 'up-time' }, e.time), h('span', { class: 'up-title', style: e.color && /^#[0-9a-f]{3,8}$/i.test(e.color) ? `--cal:${e.color}` : null }, e.title, e.until ? h('span', { class: 'up-until' }, ` 〜${um}/${ud}`) : null)));
     }
+  };
+  if (saved) fill(saved);
+  if (!drive.hasToken()) return box;
+  const forToday = today;
+  google.upcomingEvents(forToday).then((list) => {
+    try { localStorage.setItem(UP_KEY, JSON.stringify({ at: Date.now(), list })); } catch { /* 入らなくてもよい */ }
+    if (!box.isConnected || forToday !== today) return;
+    box.hidden = false;
+    fill(list);
   });
   return box;
 }
