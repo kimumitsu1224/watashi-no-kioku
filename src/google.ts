@@ -254,6 +254,11 @@ async function sentSubjects(date: string): Promise<string[]> {
 const cache = new Map<string, Promise<Suggestion[]>>();
 
 /** その日の候補（カレンダー → メールの順、同じ文は1つに）。権限がないものは黙って飛ばす */
+/** その日の候補を読み直す（日記の「カレンダーを読み直す」ボタン） */
+export function forgetSuggestions(date: string) {
+  for (const k of [...cache.keys()]) if (k.startsWith(`${date}|`)) cache.delete(k);
+}
+
 export function suggestionsFor(date: string): Promise<Suggestion[]> {
   const canCal = hasScope(SCOPE.calendar) || hasScope('https://www.googleapis.com/auth/calendar.events.readonly');
   const key = `${date}|${canCal}|${hasScope(SCOPE.calendarList)}|${hasScope(SCOPE.gmail)}`;

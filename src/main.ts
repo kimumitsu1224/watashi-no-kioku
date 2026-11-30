@@ -1,7 +1,7 @@
 import './style.css';
 import {
   type Day, type DueType, type Kind, type Person, type TodoItem, LIMITS, HINTS,
-  addDays, attentionCount, tapHeart, normalizeDay, dayLabel, daysLeft, doneOn, emptyDay, groupTodos, isEmpty, setDone,
+  addDays, attentionCount, calendarItems, tapHeart, normalizeDay, dayLabel, daysLeft, doneOn, emptyDay, groupTodos, isEmpty, setDone,
   streak, charCount, uid, weekdayJa, ymd,
 } from './model.ts';
 import * as store from './store.ts';
@@ -50,13 +50,14 @@ function commit(next: Day) {
 async function persist() {
   saveTimer = undefined;
   const d = day;
-  if (isEmpty(d)) {
+  // ×で消したカレンダーの予定の控えだけでも残す（ただし「書いた日」には数えない）
+  if (isEmpty(d) && !d.hiddenCal?.length && !d.events.length) {
     if (saved) { await store.deleteDay(d.date); saved = false; }
   } else {
     await store.putDay(d);
     saved = true;
   }
-  dates = await store.allDates();
+  dates = await writtenDates();
   // 保存のあとは「続けて◯日」の数字だけ書き換える（帯ごと作り直すと、押している最中の星が消えてしまう）
   const st = headerEl?.querySelector('.streak');
   if (tab === 'diary' && st) { const n = streak(dates, today); st.textContent = n > 0 ? `続けて ${n}日` : '今日から1日目'; }
@@ -88,12 +89,14 @@ async function load(d: string, opt: { keepScroll?: boolean } = {}) {
   const existing = await store.getDay(d);
   saved = !!existing;
   day = existing ?? emptyDay(d);
-  [dates, cards, todos] = await Promise.all([store.allDates(), store.allPeople(), store.allTodos()]);
+  [dates, cards, todos] = await Promise.all([writtenDates(), store.allPeople(), store.allTodos()]);
   await loadWork(render);
   await loadMemo(render, memoHooks);
   render();
   if (!opt.keepScroll) window.scrollTo({ top: 0 });
 }
+/** 自分で何か書いた日（続けて◯日を数える用） */
+const writtenDates = async () => (await store.allDays()).map(normalizeDay).filter((x) => !isEmpty(x)).map((x) => x.date);
 const hash = (s: string) => [...s].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7);
 
 function switchTab(t: Tab) {
@@ -297,7 +300,14 @@ const SRC_TAG = { calendar: 'Calendar', mail: 'Mail' } as const;
 
 function secEvents() {
   const fromTodo = doneOn(todos, date);
+  // 並び：自分で書いたもの（とメールから入れたもの）→ ToDo → メモ → カレンダー（2026-11-30 kimumitsu「書き込んだものを上に」）
   const items = [
+    ...day.events.filter((e) => e.src !== 'calendar').map((e) =>
+      h('li', { class: 'event' },
+        h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '・'),
+        h('span', { class: 'event-text' }, e.text),
+        e.src === 'mail' ? h('span', { class: 'from-todo' }, SRC_TAG.mail) : null,
+        delBtn(e.text, () => commit({ ...day, events: day.events.filter((x) => x.id !== e.id) })))),
     ...fromTodo.map((t) =>
       h('li', { class: 'event todo-done' },
         h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '✓'),
@@ -308,20 +318,64 @@ function secEvents() {
         h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '・'),
         h('button', { class: 'event-text event-link', onclick: () => { switchTab('memo'); openMemo(e.id); } }, e.text),
         h('span', { class: 'from-todo', title: 'メモで消すと消えます' }, 'Memo'))),
-    ...day.events.map((e) =>
-      h('li', { class: 'event' },
-        h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '・'),
-        h('span', { class: 'event-text' }, e.text),
-        e.src !== 'manual' ? h('span', { class: 'from-todo' }, SRC_TAG[e.src]) : null,
-        delBtn(e.text, () => commit({ ...day, events: day.events.filter((x) => x.id !== e.id) })))),
   ];
+  const list = h('ul', { class: 'events' }, ...items);
+  const cal = h('div', { id: 'cal-events' });
+  fillCal(cal, list);
   const suggest = h('div', { id: 'suggest', class: 'suggest', hidden: true });
   fillSuggest(suggest);
   return section(1, '今日のできごと', '1行ずつ', 'sky',
-    items.length ? h('ul', { class: 'events' }, ...items) : null,
+    list,
+    cal,
     suggest,
     adder('できごとを1行で', LIMITS.eventChars, (text) =>
       commit({ ...day, events: [...day.events, { id: uid(), text, src: 'manual' }] }), 'add-event'));
+}
+
+// カレンダーの予定は最初から全部出す。いらないものは×で見えなくし、「読み直す」で戻せる（2026-11-30 kimumitsu）
+// 読んだ予定はこの端末に控えておき、ログインが切れていても出す
+const CAL_KEY = 'kioku-cal';
+function calMemo(): Record<string, string[]> {
+  try { return JSON.parse(localStorage.getItem(CAL_KEY) ?? '{}') ?? {}; } catch { return {}; }
+}
+function keepCal(d: string, texts: string[]) {
+  try {
+    const all = calMemo();
+    all[d] = texts;
+    // 古い日の控えは120日分まで
+    const keys = Object.keys(all).sort();
+    for (const k of keys.slice(0, Math.max(0, keys.length - 120))) delete all[k];
+    localStorage.setItem(CAL_KEY, JSON.stringify(all));
+  } catch { /* 入らなくてもよい */ }
+}
+
+async function fillCal(box: HTMLElement, list: HTMLElement) {
+  const forDate = date;
+  const paint = (live: string[]) => {
+    if (forDate !== date || !box.isConnected) return;
+    clear(box);
+    const texts = calendarItems(day, live);
+    for (const old of list.querySelectorAll('.from-cal')) old.remove();
+    for (const t of texts) {
+      list.append(h('li', { class: 'event from-cal' },
+        h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '・'),
+        h('span', { class: 'event-text' }, t),
+        h('span', { class: 'from-todo' }, SRC_TAG.calendar),
+        delBtn(t, () => commit({ ...day, events: day.events.filter((e) => !(e.src === 'calendar' && e.text === t)), hiddenCal: [...(day.hiddenCal ?? []), t] }))));
+    }
+    // 消したものがある日、またはログイン中は「読み直す」を出す
+    if (day.hiddenCal?.length || drive.hasToken()) {
+      box.append(h('button', { type: 'button', class: 'chip quiet cal-reload', onclick: () => {
+        google.forgetSuggestions(forDate);
+        commit({ ...day, hiddenCal: undefined });
+      } }, day.hiddenCal?.length ? `↻ カレンダーを読み直す（消した${day.hiddenCal.length}件も戻す）` : '↻ カレンダーを読み直す'));
+    }
+  };
+  paint(calMemo()[forDate] ?? []);
+  if (!drive.hasToken()) return;
+  const live = (await google.suggestionsFor(forDate)).filter((s) => s.src === 'calendar').map((s) => s.text);
+  keepCal(forDate, live);
+  paint(live);
 }
 
 // カレンダーの予定・送ったメールの件名を、タップで入れられる候補として出す（まだ入れていないものだけ）
@@ -331,7 +385,8 @@ async function fillSuggest(box: HTMLElement) {
   const list = await google.suggestionsFor(forDate);
   if (forDate !== date || !box.isConnected) return;
   const have = new Set(day.events.map((e) => e.text));
-  const rest = list.filter((s) => !have.has(s.text));
+  // カレンダーは上で全部出しているので、ここはメールの件名だけ（タップで入れる）
+  const rest = list.filter((s) => s.src === 'mail' && !have.has(s.text));
   clear(box);
   box.hidden = !rest.length;
   for (const s of rest) {
@@ -344,6 +399,7 @@ async function fillSuggest(box: HTMLElement) {
 }
 drive.onSignIn(() => {
   const b = document.getElementById('suggest'); if (b) fillSuggest(b);
+  const c = document.getElementById('cal-events'); const l = c?.previousElementSibling as HTMLElement | null; if (c && l) fillCal(c, l);
   const u = document.getElementById('upcoming'); const nu = upcomingBox(); if (u && nu) u.replaceWith(nu);
 });
 

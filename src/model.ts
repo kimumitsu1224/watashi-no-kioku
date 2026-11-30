@@ -114,6 +114,8 @@ export interface Day {
   people: Person[];
   /** よかった日のハート（0〜3） */
   hearts: number;
+  /** カレンダーの予定のうち、×で見えなくしたもの（予定の名前）。2026-11-30 */
+  hiddenCal?: string[];
   updatedAt: number;
 }
 
@@ -148,6 +150,7 @@ export function normalizeDay(raw: Partial<Day> & { date: string; talks?: Talk[] 
     photos: raw.photos ?? [],
     people: raw.people ?? [],
     hearts: Math.max(0, Math.min(3, raw.hearts ?? 0)),
+    hiddenCal: raw.hiddenCal?.length ? [...raw.hiddenCal] : undefined,
     updatedAt: raw.updatedAt ?? 0,
   };
 }
@@ -157,8 +160,20 @@ export function charCount(text: string): number {
   return [...text].length;
 }
 
+/**
+ * その日の「今日のできごと」に出すカレンダーの予定（2026-11-30 kimumitsu：選ぶのではなく全部出し、いらないものは×で消す）。
+ * 前に候補から入れた予定（src=calendar）と、いまカレンダーにある予定を合わせ、×で消したものを除く。
+ */
+export function calendarItems(day: Day, live: string[]): string[] {
+  const hidden = new Set(day.hiddenCal ?? []);
+  const seen = new Set<string>();
+  return [...day.events.filter((e) => e.src === 'calendar').map((e) => e.text), ...live]
+    .filter((t) => !hidden.has(t) && !seen.has(t) && seen.add(t));
+}
+
+/** 自分で書いた中身があるか（カレンダーの予定や、×で消した控えだけの日は「書いた日」に数えない） */
 export function isEmpty(day: Day): boolean {
-  return day.hearts === 0 && day.events.length === 0 && day.thoughts.trim() === '' && day.photos.length === 0 && day.people.length === 0;
+  return day.hearts === 0 && day.events.every((e) => e.src === 'calendar') && day.thoughts.trim() === '' && day.photos.length === 0 && day.people.length === 0;
 }
 
 /** 端末のローカル時刻で YYYY-MM-DD */

@@ -122,3 +122,11 @@ test('できごとの札（Calendar・Mail）は読み込み直しても残る�
   ] } as never);
   assert.deepEqual(d.events.map((e) => e.src), ['calendar', 'mail', 'manual']);
 });
+
+test('カレンダーの予定は全部出し、×で消したものは出さない。予定だけの日は「書いた日」に数えない', async () => {
+  const { calendarItems, isEmpty, emptyDay } = await import('../src/model.ts');
+  const d = { ...emptyDay('2026-11-30'), events: [{ id: 'a', text: '前に入れた予定', src: 'calendar' as const }], hiddenCal: ['いらない'] };
+  assert.deepEqual(calendarItems(d, ['いらない', 'ダミー会議', '前に入れた予定']), ['前に入れた予定', 'ダミー会議']);
+  assert.ok(isEmpty(d));
+  assert.ok(!isEmpty({ ...d, events: [...d.events, { id: 'b', text: '手書き', src: 'manual' as const }] }));
+});
