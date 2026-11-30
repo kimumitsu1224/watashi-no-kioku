@@ -516,3 +516,10 @@ body.viewer-open { overflow: hidden; }
 .person-form .seg { min-width: 0; padding: 2px; gap: 2px; border-radius: 10px; }
 .person-form .seg button { min-height: 28px; font-size: 13px; border-radius: 8px; }
 .person-form .send { min-height: 34px; padding: 0 14px; font-size: 13px; border-radius: 10px; }
+
+/* 思うこと：書き終わったら枠なしで全文。長押しで書き直す（2026-11-30 kimumitsu） */
+.thoughts-view { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.75; color: var(--ink); padding: 2px 2px 4px; border-radius: 10px; cursor: text; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: background .3s; }
+.thoughts-view.pressing { background: color-mix(in srgb, var(--tone) 55%, transparent); }
+.thoughts-bar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: -4px; }
+.thoughts-bar .char-count { margin: 0; }
+.thoughts-done { min-height: 28px; padding: 2px 14px; font-size: 12px; }

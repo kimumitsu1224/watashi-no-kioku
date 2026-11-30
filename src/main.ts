@@ -86,6 +86,7 @@ async function removeTodo(id: string) {
 async function load(d: string, opt: { keepScroll?: boolean } = {}) {
   if (saveTimer !== undefined) { clearTimeout(saveTimer); await persist(); }
   date = d;
+  editingThoughts = false;
   const existing = await store.getDay(d);
   saved = !!existing;
   day = existing ?? emptyDay(d);
@@ -404,26 +405,76 @@ drive.onSignIn(() => {
 });
 
 // 2. 思うこと（その日に感じたことを自由に。打ったそばから保存）
+// 書き終わったら枠をなくして全文を読みやすく出し、長押しで書き直す（2026-11-30 kimumitsu）。
+// 書き終わり＝欄の外をタップ・キーボードを閉じる（欄から離れたとき）か、「完了」を押したとき。空の日は最初から入力欄。
+let editingThoughts = false;
 function secThoughts() {
+  const sec = section(2, '思うこと', '', 'pink');
+  const show = () => {
+    for (const el of sec.querySelectorAll('#thoughts, .thoughts-view, .thoughts-bar')) el.remove();
+    if (day.thoughts.trim() && !editingThoughts) sec.append(thoughtsView(sec, show));
+    else sec.append(...thoughtsEditor(show));
+  };
+  show();
+  return sec;
+}
+
+function thoughtsView(sec: HTMLElement, show: () => void) {
+  const view = h('div', { class: 'thoughts-view', role: 'button', tabindex: '0', 'aria-label': '思うこと（長押しで書き直す）', title: '長押しで書き直す' }, day.thoughts);
+  const edit = () => {
+    editingThoughts = true;
+    show();
+    const t = sec.querySelector<HTMLTextAreaElement>('#thoughts');
+    if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+  };
+  // 長押し（0.5秒、指がほとんど動かないとき）で書き直す。スクロールの指とは区別する
+  let timer = 0, x0 = 0, y0 = 0;
+  const stop = () => { clearTimeout(timer); timer = 0; view.classList.remove('pressing'); };
+  view.addEventListener('pointerdown', (e) => {
+    x0 = e.clientX; y0 = e.clientY;
+    view.classList.add('pressing');
+    timer = window.setTimeout(() => { stop(); navigator.vibrate?.(15); edit(); }, 500);
+  });
+  view.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) stop(); });
+  view.addEventListener('pointerup', stop);
+  view.addEventListener('pointercancel', stop);
+  view.addEventListener('pointerleave', stop);
+  view.addEventListener('contextmenu', (e) => e.preventDefault());
+  view.addEventListener('dblclick', edit); // パソコンではダブルクリックでも
+  view.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); edit(); } });
+  return view;
+}
+
+function thoughtsEditor(show: () => void): HTMLElement[] {
   const input = h('textarea', { id: 'thoughts', rows: '4',
     placeholder: HINTS[Math.abs(hash(date)) % HINTS.length], 'aria-label': '思うこと' }) as HTMLTextAreaElement;
   input.value = day.thoughts;
-  // 入力しているあいだだけ、文字数をすみっこに出す
-  const count = h('p', { class: 'char-count', 'aria-live': 'polite', hidden: true });
+  // 入力しているあいだだけ、文字数と「完了」をすみっこに出す
+  const count = h('span', { class: 'char-count', 'aria-live': 'polite' });
+  const done = h('button', { type: 'button', class: 'chip thoughts-done' }, '完了');
+  const bar = h('div', { class: 'thoughts-bar', hidden: true }, count, done);
   const grow = () => { input.style.height = 'auto'; input.style.height = `${input.scrollHeight}px`; };
+  const paintCount = () => { count.textContent = input.value ? `${charCount(input.value)}字` : ''; };
   input.addEventListener('input', () => {
-    count.hidden = false;
-    count.textContent = `${charCount(input.value)}字`;
+    paintCount();
     grow();
     // 画面は作り直さず（打っている字が消えないように）、中身だけ覚えて少し後に保存
     day = { ...day, thoughts: input.value, updatedAt: Date.now() };
     clearTimeout(saveTimer);
     saveTimer = window.setTimeout(persist, 500);
   });
-  input.addEventListener('focus', () => { if (input.value) { count.hidden = false; count.textContent = `${charCount(input.value)}字`; } });
-  input.addEventListener('blur', () => { count.hidden = true; });
+  input.addEventListener('focus', () => { editingThoughts = true; bar.hidden = false; paintCount(); });
+  input.addEventListener('blur', () => {
+    bar.hidden = true;
+    editingThoughts = false;
+    // 書き終わり：すぐ保存して、枠のない表示に切り替える
+    if (saveTimer !== undefined) { clearTimeout(saveTimer); persist(); }
+    if (input.value.trim()) setTimeout(show, 0);
+  });
+  done.addEventListener('pointerdown', (e) => e.preventDefault()); // 押した瞬間に欄から離れないように
+  done.addEventListener('click', () => input.blur());
   requestAnimationFrame(grow);
-  return section(2, '思うこと', '', 'pink', input, count);
+  return [input, bar];
 }
 
 // 3. ベストショット
