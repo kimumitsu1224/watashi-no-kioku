@@ -492,6 +492,14 @@ function thoughtsEditor(show: () => void): HTMLElement[] {
 
 // 3. ベストショット
 function secPhotos() {
+  // 写真がまだない日は、大きな空き枠を出さず細い1行だけ（2026-12-03 kimumitsu「空欄が大きい」）
+  if (!day.photos.length) {
+    return section(3, 'ベストショット', '3枚まで', 'sun',
+      h('div', { class: 'shots-empty' },
+        h('button', { class: 'shots-empty-btn', onclick: () => pickPhoto(0) }, '＋ 写真を選ぶ'),
+        drive.isConfigured() ? h('button', { class: 'shots-empty-btn', onclick: () => pickGooglePhoto(0) }, 'Googleフォトから') : null),
+      h('p', { id: 'photo-status', class: 'sync-status', 'aria-live': 'polite', hidden: true }));
+  }
   const slots: Node[] = [];
   for (let i = 0; i < LIMITS.photos; i++) {
     const p = day.photos[i];

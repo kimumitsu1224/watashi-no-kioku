@@ -525,3 +525,7 @@ body.viewer-open { overflow: hidden; }
 .thoughts-bar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: -4px; }
 .thoughts-bar .char-count { margin: 0; }
 .thoughts-done { min-height: 28px; padding: 2px 14px; font-size: 12px; }
+
+/* ベストショット：写真がない日は細い1行（2026-12-03 kimumitsu） */
+.shots-empty { display: flex; gap: 8px; }
+.shots-empty-btn { flex: 1; min-height: 40px; border-radius: 12px; font-size: 13px; border: 1px dashed color-mix(in srgb, var(--tone-ink) 22%, transparent); background: color-mix(in srgb, var(--tone) 22%, transparent); color: color-mix(in srgb, var(--tone-ink) 70%, transparent); }
