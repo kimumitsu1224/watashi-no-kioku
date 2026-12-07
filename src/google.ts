@@ -302,7 +302,7 @@ export async function pickFromGooglePhotos(win: Window | null, onStatus: (msg: s
     const uri = `${s.pickerUri}/autoclose`; // 選んだら自動で閉じる
     if (win && !win.closed) win.location.href = uri;
     else if (!window.open(uri, '_blank')) throw new Error('Googleフォトの画面を開けませんでした（ポップアップを許可してください）');
-    onStatus('Googleフォトで1枚選んでください');
+    onStatus('Googleフォトで写真か動画を1つ選んでください');
     const every = Math.max(1000, dur(s.pollingConfig?.pollInterval, 3000));
     const until = Date.now() + dur(s.pollingConfig?.timeoutIn, 10 * 60_000);
     let closedAt = 0;
@@ -318,8 +318,15 @@ export async function pickFromGooglePhotos(win: Window | null, onStatus: (msg: s
     onStatus('写真を受け取っています…');
     const items = (await (await api(`${PICKER}/mediaItems?sessionId=${encodeURIComponent(s.id)}&pageSize=1`)).json()) as
       { mediaItems?: { type?: string; mediaFile?: { baseUrl: string; mimeType?: string } }[] };
-    const item = items.mediaItems?.find((m) => m.type !== 'VIDEO' && m.mediaFile);
+    const item = items.mediaItems?.find((m) => m.mediaFile);
     if (!item) return null;
+    if (item.type === 'VIDEO') {
+      // 動画もOK（2026-12-07）：元の動画をもらい、いつもの「使うところと明るさ」の画面へ
+      onStatus('動画を受け取っています…（長い動画は少しかかります）');
+      const r = await api(`${item.mediaFile!.baseUrl}=dv`);
+      const b = await r.blob();
+      return b.type.startsWith('video/') ? b : new Blob([b], { type: item.mediaFile!.mimeType || 'video/mp4' });
+    }
     // 長辺2048pxでもらう（補正したあと1600pxにして保存する）
     return await (await api(`${item.mediaFile!.baseUrl}=w2048-h2048`)).blob();
   } finally {

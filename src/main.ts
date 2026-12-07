@@ -590,12 +590,13 @@ async function pickGooglePhoto(slot: number) {
     if (win && !win.closed) win.close();
     photoStatus('');
     if (!got || forDate !== date) return;
-    const blob = await openPhotoEditor(got);
+    const isVideo = got.type.startsWith('video/');
+    const blob = isVideo ? await openVideoEditor(got) : await openPhotoEditor(got);
     if (!blob) return;
     const id = uid();
     await store.putPhoto(id, blob);
     const photos = [...day.photos];
-    photos[slot] = { id };
+    photos[slot] = isVideo ? { id, video: true } : { id };
     commit({ ...day, photos });
   } catch (e) {
     if (win && !win.closed) win.close();
