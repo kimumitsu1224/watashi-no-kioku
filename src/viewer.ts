@@ -3,12 +3,13 @@
 //   ・左右にはらうと、その日のほかの写真へ
 //   ・2回タップで2倍に（もう一度2回タップで戻る）。2倍のときは指でずらして見られる
 //   ・下に「差し替え」「外す」「閉じる」。スマホの戻るボタンでも閉じる
+//   ・動画は音つきでくり返し再生（2026-12-07）。動画のときは2回タップの拡大はしない
 
 import { h } from './dom.ts';
 
 export interface ViewerAction { label: string; quiet?: boolean; run: (index: number) => void }
 
-export function openViewer(urls: string[], start: number, actions: ViewerAction[] = []) {
+export function openViewer(urls: string[], start: number, actions: ViewerAction[] = [], videos: boolean[] = []) {
   let i = start;
   let zoom = false;
   const img = h('img', { class: 'viewer-img', alt: '' }) as HTMLImageElement;
@@ -21,8 +22,18 @@ export function openViewer(urls: string[], start: number, actions: ViewerAction[
     h('button', { class: 'chip', onclick: close }, '閉じる'));
   const root = h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': '写真を大きく見る' }, pane, bar);
 
+  let vid: HTMLVideoElement | null = null;
   const show = () => {
-    img.src = urls[i];
+    vid?.pause(); vid?.remove(); vid = null;
+    if (videos[i]) {
+      img.hidden = true;
+      img.removeAttribute('src');
+      vid = h('video', { class: 'viewer-img viewer-video', src: urls[i], playsinline: true, autoplay: true, loop: true, controls: true }) as HTMLVideoElement;
+      pane.append(vid);
+    } else {
+      img.hidden = false;
+      img.src = urls[i];
+    }
     zoom = false;
     root.classList.remove('zoom');
     count.textContent = urls.length > 1 ? `${i + 1} / ${urls.length}` : '';
@@ -32,6 +43,7 @@ export function openViewer(urls: string[], start: number, actions: ViewerAction[
   let lastTap = 0;
   pane.addEventListener('click', (e) => {
     const now = Date.now();
+    if (videos[i]) return;
     if (now - lastTap < 320) {
       zoom = !zoom;
       root.classList.toggle('zoom', zoom);
@@ -68,6 +80,7 @@ export function openViewer(urls: string[], start: number, actions: ViewerAction[
   function teardown(fromAction = false) {
     if (gone) return;
     gone = true;
+    vid?.pause();
     root.remove();
     document.removeEventListener('keydown', onKey);
     window.removeEventListener('popstate', onPop);

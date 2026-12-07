@@ -103,6 +103,8 @@ export interface Person {
 
 export interface PhotoRef {
   id: string;
+  /** 動画のとき true（選んだ部分だけを作り直して保存したもの。2026-12-07） */
+  video?: boolean;
 }
 
 export interface Day {

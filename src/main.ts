@@ -13,6 +13,7 @@ import * as sync from './sync.ts';
 import * as google from './google.ts';
 import * as notify from './notify.ts';
 import { openViewer } from './viewer.ts';
+import { canMakeVideo, openVideoEditor } from './video-ui.ts';
 import { SCOPES, SCOPE as SCOPES_BY } from './google-config.ts';
 import { openCalendar, pickDate } from './calendar.ts';
 import { flushWork, isWorkOpen, loadWork, workTitle, workView } from './work.ts';
@@ -496,7 +497,7 @@ function secPhotos() {
   if (!day.photos.length) {
     return section(3, 'ベストショット', '3枚まで', 'sun',
       h('div', { class: 'shots-empty' },
-        h('button', { class: 'shots-empty-btn', onclick: () => pickPhoto(0) }, '＋ 写真を選ぶ'),
+        h('button', { class: 'shots-empty-btn', onclick: () => pickPhoto(0) }, canMakeVideo() ? '＋ 写真・動画を選ぶ' : '＋ 写真を選ぶ'),
         drive.isConfigured() ? h('button', { class: 'shots-empty-btn', onclick: () => pickGooglePhoto(0) }, 'Googleフォトから') : null),
       h('p', { id: 'photo-status', class: 'sync-status', 'aria-live': 'polite', hidden: true }));
   }
@@ -504,14 +505,19 @@ function secPhotos() {
   for (let i = 0; i < LIMITS.photos; i++) {
     const p = day.photos[i];
     if (p) {
-      const img = h('img', { alt: `ベストショット${i + 1}`, loading: 'lazy' }) as HTMLImageElement;
+      // 動画は音なしでくり返し小さく流しておき、▶の印を付ける（2026-12-07）
+      const img = p.video
+        ? h('video', { muted: true, autoplay: true, loop: true, playsinline: true, preload: 'metadata', 'aria-label': `ベストショット${i + 1}（動画）` }) as HTMLVideoElement
+        : h('img', { alt: `ベストショット${i + 1}`, loading: 'lazy' }) as HTMLImageElement;
+      if (p.video) (img as HTMLVideoElement).muted = true;
       photoUrl(p.id).then((u) => { if (u) img.src = u; });
       // 写真をタップすると画面いっぱいに大きく見る。差し替え・外すはその画面の下に（2026-11-29）
-      slots.push(h('figure', { class: 'shot', onclick: () => viewPhotos(i) }, img));
+      slots.push(h('figure', { class: p.video ? 'shot is-video' : 'shot', onclick: () => viewPhotos(i) }, img,
+        p.video ? h('span', { class: 'video-mark', 'aria-hidden': 'true' }, '▶') : null));
     } else if (i === day.photos.length) {
       slots.push(h('div', { class: 'shot empty-wrap' },
         h('button', { class: 'shot empty-shot', onclick: () => pickPhoto(i) },
-          h('span', { class: 'plus' }, '＋'), h('span', {}, '写真を選ぶ')),
+          h('span', { class: 'plus' }, '＋'), h('span', {}, canMakeVideo() ? '写真・動画' : '写真を選ぶ')),
         drive.isConfigured() ? h('button', { class: 'chip gphoto', onclick: () => pickGooglePhoto(i) }, 'Googleフォトから') : null));
     } else {
       slots.push(h('div', { class: 'shot ghost', 'aria-hidden': 'true' }));
@@ -531,17 +537,19 @@ async function photoUrl(id: string) {
 }
 
 function pickPhoto(slot: number) {
-  const input = h('input', { type: 'file', accept: 'image/*' }) as HTMLInputElement;
+  const input = h('input', { type: 'file', accept: canMakeVideo() ? 'image/*,video/*' : 'image/*' }) as HTMLInputElement;
   input.onchange = async () => {
     const f = input.files?.[0];
     if (!f) return;
-    const blob = await openPhotoEditor(f);
+    // 動画：使うところと明るさを選び、その部分だけを作り直して保存（2026-12-07 kimumitsu）
+    const isVideo = f.type.startsWith('video/');
+    const blob = isVideo ? await openVideoEditor(f) : await openPhotoEditor(f);
     if (!blob) return;
     const id = uid();
     await store.putPhoto(id, blob);
     const old = day.photos[slot];
     const photos = [...day.photos];
-    photos[slot] = { id };
+    photos[slot] = isVideo ? { id, video: true } : { id };
     commit({ ...day, photos });
     if (old) await store.deletePhoto(old.id);
   };
@@ -549,12 +557,14 @@ function pickPhoto(slot: number) {
 }
 
 async function viewPhotos(start: number) {
-  const urls = (await Promise.all(day.photos.map((p) => photoUrl(p.id)))).filter((u): u is string => !!u);
+  const got = await Promise.all(day.photos.map(async (p) => ({ u: await photoUrl(p.id), v: !!p.video })));
+  const ok = got.filter((x): x is { u: string; v: boolean } => !!x.u);
+  const urls = ok.map((x) => x.u);
   if (!urls.length) return;
   openViewer(urls, Math.min(start, urls.length - 1), [
     { label: '差し替え', run: (i) => pickPhoto(i) },
     { label: '外す', quiet: true, run: (i) => removePhoto(i) },
-  ]);
+  ], ok.map((x) => x.v));
 }
 
 function photoStatus(msg: string) {
@@ -654,6 +664,7 @@ function diaryFooter() {
       status.textContent = `読み込めませんでした：${(e as Error).message}`;
     }
   };
+  const withVideos = h('input', { type: 'checkbox' }) as HTMLInputElement;
   // 説明文を先に（2行・中央）、そのあとに同期・通知・バックアップをまとめて一番下に（2026-11-29）
   return h('footer', { class: 'foot' },
     h('p', { class: 'foot-note' }, '入力は自動で保存されます。', h('br'),
@@ -661,9 +672,10 @@ function diaryFooter() {
     syncBox(),
     notifyBox(),
     h('div', { class: 'foot-actions' },
-      h('button', { class: 'chip', onclick: async () => { status.textContent = await exportBackup(); } }, 'バックアップを書き出す'),
+      h('button', { class: 'chip', onclick: async () => { status.textContent = await exportBackup(withVideos.checked); } }, 'バックアップを書き出す'),
       h('button', { class: 'chip quiet', onclick: () => fileIn.click() }, 'バックアップから戻す'),
       fileIn),
+    h('label', { class: 'foot-check' }, withVideos, '動画も入れる（ファイルが大きくなります）'),
     status);
 }
 

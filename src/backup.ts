@@ -24,15 +24,20 @@ const toDataUrl = (b: Blob) =>
     r.readAsDataURL(b);
   });
 
-export async function exportBackup(): Promise<string> {
+/** includeVideos=false のときは動画を入れない（ファイルが大きくなりすぎるため。動画はドライブ同期には入る。2026-12-07） */
+export async function exportBackup(includeVideos = false): Promise<string> {
   const [days, people, ids, todos, projects, fileRecs, memos] = await Promise.all([store.allDays(), store.allPeople(), store.allPhotoIds(), store.allTodos(), store.allProjects(), store.allFiles(), store.allMemos()]);
   const files = [];
   for (const { blob, ...meta } of fileRecs) files.push({ ...meta, data: await toDataUrl(blob) });
   const photos: Record<string, string> = {};
+  let skipped = 0;
   for (const id of ids) {
     const b = await store.getPhoto(id);
-    if (b) photos[id] = await toDataUrl(b);
+    if (!b) continue;
+    if (!includeVideos && b.type.startsWith('video/')) { skipped++; continue; }
+    photos[id] = await toDataUrl(b);
   }
+  const vNote = skipped ? `（動画${skipped}本は入れていません）` : '';
   const data: BackupFile = { app: 'tsuzuku-nikki', version: 1, exportedAt: new Date().toISOString(), days, people, todos, projects, memos, files, photos };
   const json = JSON.stringify(data);
   const name = `kioku-backup-${new Date().toISOString().slice(0, 10)}.json`;
@@ -44,7 +49,7 @@ export async function exportBackup(): Promise<string> {
       const dl = await claude.use('downloads');
       if (dl) {
         await dl.save({ filename: name, data: new Blob([json], { type: 'application/json' }) });
-        return `日記${days.length}日分・仕事${projects.length}件・メモ${memos.length}件を書き出しました。`;
+        return `日記${days.length}日分・仕事${projects.length}件・メモ${memos.length}件を書き出しました。${vNote}`;
       }
     } catch {
       return '書き出しが取り消されました。';
@@ -55,7 +60,7 @@ export async function exportBackup(): Promise<string> {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  return `日記${days.length}日分・仕事${projects.length}件・メモ${memos.length}件を書き出しました。`;
+  return `日記${days.length}日分・仕事${projects.length}件・メモ${memos.length}件を書き出しました。${vNote}`;
 }
 
 function fromDataUrl(url: string): Blob {
