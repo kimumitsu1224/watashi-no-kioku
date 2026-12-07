@@ -322,9 +322,30 @@ export async function pickFromGooglePhotos(win: Window | null, onStatus: (msg: s
     if (!item) return null;
     if (item.type === 'VIDEO') {
       // 動画もOK（2026-12-07）：元の動画をもらい、いつもの「使うところと明るさ」の画面へ
-      onStatus('動画を受け取っています…（長い動画は少しかかります）');
+      // 受け取りながら、どこまで来たかを「◯%（◯MB）」で知らせる（2026-12-07 kimumitsu「待ち時間を減らしたい」）
+      onStatus('動画を受け取っています…');
       const r = await api(`${item.mediaFile!.baseUrl}=dv`);
-      const b = await r.blob();
+      const total = Number(r.headers.get('Content-Length')) || 0;
+      let b: Blob;
+      if (r.body) {
+        const reader = r.body.getReader();
+        const parts: BlobPart[] = [];
+        let got = 0, last = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value);
+          got += value.length;
+          if (Date.now() - last > 300) {
+            last = Date.now();
+            const mb = (got / 1024 / 1024).toFixed(1);
+            onStatus(total ? `動画を受け取っています… ${Math.floor((got / total) * 100)}%（${mb}MB）` : `動画を受け取っています… ${mb}MB`);
+          }
+        }
+        b = new Blob(parts, { type: r.headers.get('Content-Type') || '' });
+      } else {
+        b = await r.blob();
+      }
       return b.type.startsWith('video/') ? b : new Blob([b], { type: item.mediaFile!.mimeType || 'video/mp4' });
     }
     // 長辺2048pxでもらう（補正したあと1600pxにして保存する）

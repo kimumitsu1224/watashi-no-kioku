@@ -589,14 +589,24 @@ async function pickGooglePhoto(slot: number) {
     const got = await google.pickFromGooglePhotos(win, photoStatus);
     if (win && !win.closed) win.close();
     photoStatus('');
-    if (!got || forDate !== date) return;
+    if (!got) return;
+    // 受け取りのあいだも日記は書き続けられる。届いたとき、字を打っている最中や別の日・別のタブにいたら、
+    // 下に「届きました」の札を出して、押したときに続きをする（2026-12-07 kimumitsu「手間を少しでも減らしたい」）
+    const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+    if (forDate !== date || tab !== 'diary' || typing) {
+      await new Promise<void>((res) => arrivedBar(got.type.startsWith('video/') ? '動画' : '写真', async () => {
+        if (tab !== 'diary') switchTab('diary');
+        if (forDate !== date) await load(forDate);
+        res();
+      }));
+    }
     const isVideo = got.type.startsWith('video/');
     const blob = isVideo ? await openVideoEditor(got) : await openPhotoEditor(got);
     if (!blob) return;
     const id = uid();
     await store.putPhoto(id, blob);
     const photos = [...day.photos];
-    photos[slot] = isVideo ? { id, video: true } : { id };
+    photos[Math.min(slot, photos.length, LIMITS.photos - 1)] = isVideo ? { id, video: true } : { id };
     commit({ ...day, photos });
   } catch (e) {
     if (win && !win.closed) win.close();
@@ -604,6 +614,15 @@ async function pickGooglePhoto(slot: number) {
   } finally {
     gphotoBusy = false;
   }
+}
+
+/** Googleフォトから届いたことを知らせる札（押すまで残る） */
+function arrivedBar(what: string, go: () => void) {
+  document.querySelector('.arrived')?.remove();
+  const el = h('div', { class: 'toast arrived', role: 'status' },
+    h('span', {}, `Googleフォトの${what}が届きました`),
+    h('button', { class: 'chip', onclick: () => { el.remove(); go(); } }, what === '動画' ? '範囲を選ぶ' : '補正する'));
+  document.body.append(el);
 }
 
 async function removePhoto(slot: number) {
