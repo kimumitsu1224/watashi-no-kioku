@@ -1,3 +1,4 @@
+declare const __BUILD__: string;
 import './style.css';
 import {
   type Day, type DueType, type Kind, type Person, type TodoItem, LIMITS, HINTS,
@@ -696,7 +697,8 @@ function diaryFooter() {
       h('button', { class: 'chip quiet', onclick: () => fileIn.click() }, 'バックアップから戻す'),
       fileIn),
     h('label', { class: 'foot-check' }, withVideos, '動画も入れる（ファイルが大きくなります）'),
-    status);
+    status,
+    h('p', { class: 'foot-ver' }, `版 ${__BUILD__}`));
 }
 
 // ---- 23時の「日記書こう！」通知 ----
@@ -926,9 +928,11 @@ window.addEventListener('pagehide', () => { if (saveTimer !== undefined) persist
 // 端からのスワイプ（Androidの「戻る」）でアプリが閉じないように、履歴に「見張り」を1つ積んでおく。
 // 戻るはこの見張りを外すだけで、すぐ積み直す。閉じるのは画面下からのスワイプ（ホーム）だけになる（2026-12-08 kimumitsu）。
 // Chrome は触る前に積んだ履歴を「戻る」で飛ばすことがあるので、触ったときにも積み直す。
+// 「戻る」で外れたあとは、次に画面に触れたとき（指を離した瞬間）に積み直す。Chrome は「触れた」と認めた操作のあとに積んだものしか
+// 戻るの止め役として扱わないため（押した瞬間 pointerdown はまだ「触れた」に入らない。2026-12-08 これで効いていなかった）。
 function armBackGuard() { if (!history.state?.guard && !history.state?.viewer) history.pushState({ guard: true }, ''); }
-window.addEventListener('pointerdown', armBackGuard, { capture: true });
-window.addEventListener('popstate', () => { if (!history.state?.guard && !history.state?.viewer) { history.replaceState(null, '', `#${tab}`); armBackGuard(); } });
+for (const ev of ['pointerup', 'click', 'keydown', 'touchend'] as const) window.addEventListener(ev, armBackGuard, { capture: true, passive: true });
+window.addEventListener('popstate', () => { if (!history.state?.guard && !history.state?.viewer) history.replaceState(null, '', `#${tab}`); });
 window.addEventListener('hashchange', () => { const t = tabFromHash(); if (t !== tab) { if (tab === 'memo') flushMemo(); tab = t; render(); } });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.endsWith('claudeusercontent.com')) {
