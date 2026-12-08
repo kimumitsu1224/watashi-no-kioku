@@ -926,21 +926,22 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => { if (saveTimer !== undefined) persist(); flushWork(); flushMemo(); });
 // 端からのスワイプ（Androidの「戻る」）でホームに戻らないように、履歴に「見張り」を積んでおく（2026-12-08 kimumitsu）。
-// Chrome は「積んだあとに一度も触られていない履歴」を戻るで飛ばす。1枚だけだとちょうどそれに当たって効かなかった。
-// そこで、触るたびに見張りを1枚ずつ足していく（最大 GUARD_MAX 枚）。1枚前の見張りは「積んだあとに触られた」ので飛ばされず、戻るはそこで止まる。
+// Chrome は「触った直後でないときに積んだ履歴」を戻るで飛ばす。だから触った瞬間（指を離す・タップ・キー入力）に、
+// 減った分をまとめて GUARD_MAX 枚まで積み足す。続けて端を払っても、GUARD_MAX 回まではホームに戻らない。
+// （1枚ずつ足す作りだと、日送りのスワイプを続けたときに足りなくなってホームに戻っていた、2026-12-08）
 const GUARD_MAX = 20;
-let lastGuardAt = 0;
-function armBackGuard() {
-  const st = history.state;
-  if (st?.viewer) return;
-  const n: number = st?.guard ? st.n ?? 1 : 0;
-  const now = Date.now();
-  if (n >= GUARD_MAX || (n > 0 && now - lastGuardAt < 400)) return; // 1回のタップで2枚積まない
-  lastGuardAt = now;
-  history.pushState({ guard: true, n: n + 1 }, '');
+function topUpBackGuard() {
+  if (history.state?.viewer) return;
+  let n: number = history.state?.guard ? history.state.n ?? 1 : 0;
+  while (n < GUARD_MAX) { n++; history.pushState({ guard: true, n }, ''); }
 }
-for (const ev of ['pointerup', 'click', 'keydown'] as const) window.addEventListener(ev, armBackGuard, { capture: true, passive: true });
-window.addEventListener('popstate', () => { if (!history.state?.guard && !history.state?.viewer) history.replaceState(null, '', `#${tab}`); });
+for (const ev of ['pointerup', 'click', 'keydown', 'touchend'] as const) window.addEventListener(ev, topUpBackGuard, { capture: true, passive: true });
+window.addEventListener('popstate', () => {
+  // 見張りの履歴には積んだときのタブ名（#diary など）が付いているので、戻ってもタブが変わらないよう今のタブに書き直す
+  if (!history.state?.viewer) history.replaceState(history.state, '', `#${tab}`);
+  // 触った直後（ブラウザが「人の操作」とみなす数秒のあいだ）なら、その場で積み足す
+  if ((navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive) topUpBackGuard();
+});
 window.addEventListener('hashchange', () => { const t = tabFromHash(); if (t !== tab) { if (tab === 'memo') flushMemo(); tab = t; render(); } });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.endsWith('claudeusercontent.com')) {
