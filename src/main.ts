@@ -954,7 +954,12 @@ async function checkNewVersion() {
     const latest = /assets\/index-[\w-]+\.js/.exec(html)?.[0];
     const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
     // 字を打っている最中・保存待ち・写真を見ている最中は入れ替えない（次に戻ってきたときにする）
-    if (latest && !mine.endsWith(latest) && !typing && saveTimer === undefined && !document.querySelector('.viewer, .ed-sheet')) location.reload();
+    if (latest && !mine.endsWith(latest) && !typing && saveTimer === undefined && !document.querySelector('.viewer, .ed-sheet')) {
+      // 同じ版へは1回だけ読み直す。公開直後は GitHub 側の配り所によって新旧が混ざり、読み直しが止まらなくなることがあるため（2026-12-08 起動しない件）
+      if (sessionStorage.getItem('kioku-reloaded') === latest) return;
+      sessionStorage.setItem('kioku-reloaded', latest);
+      location.reload();
+    }
   } catch { /* 電波がなければ次の機会に */ }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkNewVersion(); });
