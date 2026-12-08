@@ -269,7 +269,10 @@ function swipeDays(el: HTMLElement) {
     const t = e.touches[0];
     const tg = e.target as HTMLElement;
     // 字を打っている最中の欄の上では反応しない（文字を選ぶ動きとまぎれるため）
-    on = e.touches.length === 1 && !tg.closest('.heart, .ed-sheet') && !(tg.matches('input, textarea') && tg === document.activeElement);
+    // 画面の左右の端（EDGE px）から始めたものは日送りにしない。端はAndroidの「戻る」の場所で、
+    // そこを払うとホームに戻ってしまうため、日送りは中央でだけ受け付ける（2026-12-08 kimumitsu 決定）
+    const EDGE = 40;
+    on = e.touches.length === 1 && t.clientX > EDGE && t.clientX < window.innerWidth - EDGE && !tg.closest('.heart, .ed-sheet') && !(tg.matches('input, textarea') && tg === document.activeElement);
     x0 = t.clientX; y0 = t.clientY; t0 = Date.now();
   }, { passive: true });
   el.addEventListener('touchend', (e) => {
