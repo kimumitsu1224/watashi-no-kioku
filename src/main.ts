@@ -105,7 +105,7 @@ function switchTab(t: Tab) {
   if (tab === 'memo' && t !== 'memo') flushMemo();
   tab = t;
   flushWork();
-  history.replaceState(null, '', `#${t}`);
+  history.replaceState(history.state, '', `#${t}`);
   render();
   window.scrollTo({ top: 0 });
 }
@@ -113,7 +113,7 @@ function switchTab(t: Tab) {
 // メモタブから日記・ToDoへつなぐ
 const memoHooks = {
   today: () => today,
-  goDiary: (d: string) => { tab = 'diary'; history.replaceState(null, '', '#diary'); load(d); },
+  goDiary: (d: string) => { tab = 'diary'; history.replaceState(history.state, '', '#diary'); load(d); },
   addTodo: (text: string) => saveTodo({ id: uid(), text: text.slice(0, LIMITS.todoChars), dueType: 'on', date: today, done: false, createdAt: Date.now() }),
 };
 
@@ -923,6 +923,12 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('pagehide', () => { if (saveTimer !== undefined) persist(); flushWork(); flushMemo(); });
+// 端からのスワイプ（Androidの「戻る」）でアプリが閉じないように、履歴に「見張り」を1つ積んでおく。
+// 戻るはこの見張りを外すだけで、すぐ積み直す。閉じるのは画面下からのスワイプ（ホーム）だけになる（2026-12-08 kimumitsu）。
+// Chrome は触る前に積んだ履歴を「戻る」で飛ばすことがあるので、触ったときにも積み直す。
+function armBackGuard() { if (!history.state?.guard && !history.state?.viewer) history.pushState({ guard: true }, ''); }
+window.addEventListener('pointerdown', armBackGuard, { capture: true });
+window.addEventListener('popstate', () => { if (!history.state?.guard && !history.state?.viewer) { history.replaceState(null, '', `#${tab}`); armBackGuard(); } });
 window.addEventListener('hashchange', () => { const t = tabFromHash(); if (t !== tab) { if (tab === 'memo') flushMemo(); tab = t; render(); } });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.endsWith('claudeusercontent.com')) {
