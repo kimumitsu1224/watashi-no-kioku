@@ -925,13 +925,21 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('pagehide', () => { if (saveTimer !== undefined) persist(); flushWork(); flushMemo(); });
-// 端からのスワイプ（Androidの「戻る」）でアプリが閉じないように、履歴に「見張り」を1つ積んでおく。
-// 戻るはこの見張りを外すだけで、すぐ積み直す。閉じるのは画面下からのスワイプ（ホーム）だけになる（2026-12-08 kimumitsu）。
-// Chrome は触る前に積んだ履歴を「戻る」で飛ばすことがあるので、触ったときにも積み直す。
-// 「戻る」で外れたあとは、次に画面に触れたとき（指を離した瞬間）に積み直す。Chrome は「触れた」と認めた操作のあとに積んだものしか
-// 戻るの止め役として扱わないため（押した瞬間 pointerdown はまだ「触れた」に入らない。2026-12-08 これで効いていなかった）。
-function armBackGuard() { if (!history.state?.guard && !history.state?.viewer) history.pushState({ guard: true }, ''); }
-for (const ev of ['pointerup', 'click', 'keydown', 'touchend'] as const) window.addEventListener(ev, armBackGuard, { capture: true, passive: true });
+// 端からのスワイプ（Androidの「戻る」）でホームに戻らないように、履歴に「見張り」を積んでおく（2026-12-08 kimumitsu）。
+// Chrome は「積んだあとに一度も触られていない履歴」を戻るで飛ばす。1枚だけだとちょうどそれに当たって効かなかった。
+// そこで、触るたびに見張りを1枚ずつ足していく（最大 GUARD_MAX 枚）。1枚前の見張りは「積んだあとに触られた」ので飛ばされず、戻るはそこで止まる。
+const GUARD_MAX = 20;
+let lastGuardAt = 0;
+function armBackGuard() {
+  const st = history.state;
+  if (st?.viewer) return;
+  const n: number = st?.guard ? st.n ?? 1 : 0;
+  const now = Date.now();
+  if (n >= GUARD_MAX || (n > 0 && now - lastGuardAt < 400)) return; // 1回のタップで2枚積まない
+  lastGuardAt = now;
+  history.pushState({ guard: true, n: n + 1 }, '');
+}
+for (const ev of ['pointerup', 'click', 'keydown'] as const) window.addEventListener(ev, armBackGuard, { capture: true, passive: true });
 window.addEventListener('popstate', () => { if (!history.state?.guard && !history.state?.viewer) history.replaceState(null, '', `#${tab}`); });
 window.addEventListener('hashchange', () => { const t = tabFromHash(); if (t !== tab) { if (tab === 'memo') flushMemo(); tab = t; render(); } });
 
