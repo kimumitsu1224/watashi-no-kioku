@@ -542,3 +542,6 @@ body.viewer-open { overflow: hidden; }
 .toast.arrived { display: flex; align-items: center; gap: 10px; width: max-content; white-space: nowrap; }
 .toast.arrived .chip { background: var(--glass-strong); }
 .foot-ver { text-align: center; font-size: 11px; color: var(--ink-soft, #8a8f99); opacity: .7; margin: 14px 0 0; }
+/* 動画を裏で作っているあいだ：画面は見えなくするが、再生と描き写しは続けるため消さずに外へずらす（2026-12-13） */
+.ed-sheet.ed-bg { opacity: 0; pointer-events: none; transform: translateX(-200vw); }
+.toast.making { white-space: nowrap; }

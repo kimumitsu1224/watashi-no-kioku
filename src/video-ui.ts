@@ -2,7 +2,7 @@
 //
 // 「どこからどこまで」と「明るさ」を選んでもらい、その部分だけを小さな動画に作り直して保存する（本人が選んだ方式）。
 // 作り直しのしくみ：選んだ部分を画面の裏で再生しながら、明るさをかけた絵と音を録画し直す。
-//   だから選んだ長さぶん時間がかかる（30秒なら30秒）。長辺1280px・控えめの画質にして容量を小さくする。
+//   だから選んだ長さ分時間がかかる（30秒なら30秒）。長辺1280px・控えめの画質にして容量を小さくする。
 
 import { h } from './dom.ts';
 
@@ -81,10 +81,21 @@ export function openVideoEditor(file: Blob): Promise<Blob | null> {
       busy = true;
       useBtn.disabled = true; cancelBtn.disabled = true;
       const bar = h('progress', { class: 'ed-progress', max: '100', value: '0' }) as HTMLProgressElement;
-      tools.replaceChildren(h('p', { class: 'ed-note' }, '選んだところだけを作り直しています。動画の長さぶんかかります。画面を閉じずに待ってください。'), bar);
+      // 「閉じる」：画面だけ隠して、作り直しは裏で続ける。できたら自動で日記に入る（2026-12-13 kimumitsu）
+      const pill = h('div', { class: 'toast making', role: 'status' }, '動画を作っています… 0%');
+      const bgBtn = h('button', { class: 'chip', onclick: () => {
+        sheet.classList.add('ed-bg');
+        document.body.classList.remove('locked');
+        document.body.append(pill);
+      } }, '閉じる（裏で作る）');
+      tools.replaceChildren(h('p', { class: 'ed-note' }, '選んだところだけを作り直しています。動画の長さ分かかります。閉じても裏で作り続けます。'), bar, bgBtn);
       try {
-        finish(await remake(video, clip, (r) => { bar.value = Math.round(r * 100); }));
+        const out = await remake(video, clip, (r) => { bar.value = Math.round(r * 100); pill.textContent = `動画を作っています… ${bar.value}%`; });
+        pill.remove();
+        finish(out);
       } catch (e) {
+        pill.remove();
+        if (sheet.classList.contains('ed-bg')) { sheet.classList.remove('ed-bg'); document.body.classList.add('locked'); }
         busy = false; useBtn.disabled = false; cancelBtn.disabled = false;
         tools.replaceChildren(h('p', { class: 'ed-note' }, `作り直せませんでした：${(e as Error).message}`));
       }
@@ -146,11 +157,19 @@ async function remake(video: HTMLVideoElement, clip: Clip, onProgress: (r: numbe
     video.pause();
     if (rec.state !== 'inactive') rec.stop();
   };
+  // アプリを裏に回すと絵の描き写しが止まるので、そのあいだは録画も再生も一時停止し、戻ってきたら続きから
+  const onVis = () => {
+    if (stopped) return;
+    if (document.hidden) { cancelAnimationFrame(raf); video.pause(); if (rec.state === 'recording') rec.pause(); }
+    else { if (rec.state === 'paused') rec.resume(); video.play().then(() => { cancelAnimationFrame(raf); draw(); }).catch(() => {}); }
+  };
+  document.addEventListener('visibilitychange', onVis);
   rec.start(1000);
   await video.play();
   draw();
   video.addEventListener('ended', stop, { once: true });
   await done;
+  document.removeEventListener('visibilitychange', onVis);
   video.muted = true;
   await actx?.close().catch(() => {});
   const blob = new Blob(chunks, { type: type.split(';')[0] });

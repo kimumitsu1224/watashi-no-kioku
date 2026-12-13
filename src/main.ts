@@ -1,7 +1,7 @@
 declare const __BUILD__: string;
 import './style.css';
 import {
-  type Day, type DueType, type Kind, type Person, type TodoItem, LIMITS, HINTS,
+  type Day, type PhotoRef, type DueType, type Kind, type Person, type TodoItem, LIMITS, HINTS,
   addDays, attentionCount, calendarItems, tapHeart, normalizeDay, dayLabel, daysLeft, doneOn, emptyDay, groupTodos, isEmpty, setDone,
   streak, charCount, uid, weekdayJa, ymd,
 } from './model.ts';
@@ -540,6 +540,19 @@ async function photoUrl(id: string) {
   return u;
 }
 
+/** 写真・動画をその日の枠に入れる。動画を裏で作っているあいだに別の日へ移っていても、選んだ日に入れる（2026-12-13） */
+async function placeShot(forDate: string, slot: number, ref: PhotoRef, replace: boolean) {
+  const target = forDate === date ? day : ((await store.getDay(forDate)) ?? emptyDay(forDate));
+  const photos = [...target.photos];
+  const i = replace ? slot : Math.min(slot, photos.length, LIMITS.photos - 1);
+  const old = replace ? photos[i] : undefined;
+  photos[i] = ref;
+  const next = { ...target, photos: photos.filter(Boolean) };
+  if (forDate === date) commit(next);
+  else { await store.putDay({ ...next, updatedAt: Date.now() }); dates = await writtenDates(); }
+  if (old && old.id !== ref.id) await store.deletePhoto(old.id);
+}
+
 function pickPhoto(slot: number) {
   const input = h('input', { type: 'file', accept: canMakeVideo() ? 'image/*,video/*' : 'image/*' }) as HTMLInputElement;
   input.onchange = async () => {
@@ -547,15 +560,12 @@ function pickPhoto(slot: number) {
     if (!f) return;
     // 動画：使うところと明るさを選び、その部分だけを作り直して保存（2026-12-07 kimumitsu）
     const isVideo = f.type.startsWith('video/');
+    const forDate = date;
     const blob = isVideo ? await openVideoEditor(f) : await openPhotoEditor(f);
     if (!blob) return;
     const id = uid();
     await store.putPhoto(id, blob);
-    const old = day.photos[slot];
-    const photos = [...day.photos];
-    photos[slot] = isVideo ? { id, video: true } : { id };
-    commit({ ...day, photos });
-    if (old) await store.deletePhoto(old.id);
+    await placeShot(forDate, slot, isVideo ? { id, video: true } : { id }, true);
   };
   input.click();
 }
@@ -609,9 +619,7 @@ async function pickGooglePhoto(slot: number) {
     if (!blob) return;
     const id = uid();
     await store.putPhoto(id, blob);
-    const photos = [...day.photos];
-    photos[Math.min(slot, photos.length, LIMITS.photos - 1)] = isVideo ? { id, video: true } : { id };
-    commit({ ...day, photos });
+    await placeShot(forDate, slot, isVideo ? { id, video: true } : { id }, false);
   } catch (e) {
     if (win && !win.closed) win.close();
     photoStatus((e as Error).message);
