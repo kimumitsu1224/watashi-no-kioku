@@ -10,7 +10,7 @@ export const MAX_CLIP = 60; // 1本60秒まで（作り直しの待ち時間と�
 const LONG_SIDE = 1280;
 const BITRATE = 2_500_000; // 1秒あたり約0.3MB（60秒で約19MB）
 
-interface Clip { start: number; end: number; bright: number }
+export interface Clip { start: number; end: number; bright: number }
 const brightFilter = (b: number) => (b ? `brightness(${(1 + b / 100).toFixed(2)})` : 'none');
 const fmtT = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}.${Math.floor((t % 1) * 10)}`;
 
@@ -25,7 +25,11 @@ function recType(): string | null {
 export const canMakeVideo = () => recType() !== null && 'captureStream' in HTMLCanvasElement.prototype;
 
 /** 範囲と明るさを選んで、その部分だけの動画を作って返す（やめたら null） */
-export function openVideoEditor(file: Blob): Promise<Blob | null> {
+/**
+ * onStart：作り直しを始める瞬間に呼ぶ（元の動画と選んだ範囲を端末に控えておき、途中でアプリを終了しても
+ * 次に開いたときに続きから作れるようにするため。2026-12-13 kimumitsu「次開いた時に作業開始するのであればok」）
+ */
+export function openVideoEditor(file: Blob, onStart?: (clip: Clip) => Promise<unknown>): Promise<Blob | null> {
   const url = URL.createObjectURL(file);
   return new Promise((resolve) => {
     const video = h('video', { class: 'ed-video', src: url, playsinline: true, preload: 'auto' }) as HTMLVideoElement;
@@ -90,6 +94,7 @@ export function openVideoEditor(file: Blob): Promise<Blob | null> {
       } }, '閉じる（裏で作る）');
       tools.replaceChildren(h('p', { class: 'ed-note' }, '選んだところだけを作り直しています。動画の長さ分かかります。閉じても裏で作り続けます。'), bar, bgBtn);
       try {
+        await onStart?.({ ...clip });
         const out = await remake(video, clip, (r) => { bar.value = Math.round(r * 100); pill.textContent = `動画を作っています… ${bar.value}%`; });
         pill.remove();
         finish(out);
@@ -175,4 +180,39 @@ async function remake(video: HTMLVideoElement, clip: Clip, onProgress: (r: numbe
   const blob = new Blob(chunks, { type: type.split(';')[0] });
   if (!blob.size) throw new Error('録画が空でした');
   return blob;
+}
+
+/**
+ * アプリを終了して作り直しが途中で止まっていたものを、次に開いたときに裏で作り直す（画面は出さず、下に進み具合の札だけ）。
+ * 音つきの再生はブラウザが「触ってから」でないと許さないことがあるので、そのときは札に「タップで再開」と出して待つ。
+ */
+export async function resumeVideo(file: Blob, clip: Clip): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  const box = h('div', { class: 'ed-sheet ed-bg', 'aria-hidden': 'true' });
+  const video = h('video', { src: url, playsinline: true, preload: 'auto' }) as HTMLVideoElement;
+  video.muted = true;
+  box.append(video);
+  document.body.append(box);
+  const pill = h('div', { class: 'toast making', role: 'status' }, '動画の続きを作ります…');
+  document.body.append(pill);
+  try {
+    await new Promise<void>((res, rej) => {
+      video.addEventListener('loadedmetadata', () => res(), { once: true });
+      video.addEventListener('error', () => rej(new Error('元の動画を読めませんでした')), { once: true });
+    });
+    // 音つきで再生できるか試す。止められたら、画面に触れるまで待つ
+    video.muted = false;
+    const ok = await video.play().then(() => true, () => false);
+    video.pause();
+    if (!ok) {
+      pill.textContent = '動画の続きを作ります（画面をタップ）';
+      await new Promise<void>((res) => window.addEventListener('pointerup', () => res(), { once: true, capture: true }));
+    }
+    pill.textContent = '動画を作っています… 0%';
+    return await remake(video, clip, (r) => { pill.textContent = `動画を作っています… ${Math.round(r * 100)}%`; });
+  } finally {
+    pill.remove();
+    box.remove();
+    URL.revokeObjectURL(url);
+  }
 }

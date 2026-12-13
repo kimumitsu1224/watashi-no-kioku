@@ -14,7 +14,7 @@ import * as sync from './sync.ts';
 import * as google from './google.ts';
 import * as notify from './notify.ts';
 import { openViewer } from './viewer.ts';
-import { canMakeVideo, openVideoEditor } from './video-ui.ts';
+import { canMakeVideo, openVideoEditor, resumeVideo, type Clip } from './video-ui.ts';
 import { SCOPES, SCOPE as SCOPES_BY } from './google-config.ts';
 import { openCalendar, pickDate } from './calendar.ts';
 import { flushWork, isWorkOpen, loadWork, workTitle, workView } from './work.ts';
@@ -553,6 +553,39 @@ async function placeShot(forDate: string, slot: number, ref: PhotoRef, replace: 
   if (old && old.id !== ref.id) await store.deletePhoto(old.id);
 }
 
+// ---- 動画の作り直しの控え（2026-12-13 kimumitsu「閉じても、次開いた時に作業開始するのであればok」） ----
+// 作り直しを始めるときに、元の動画・選んだ範囲・どの日のどの枠かをこの端末（meta の videoJob）に控える。
+// できあがったら消す。アプリを終了して途中で止まったら、次に開いたときに裏で作り直して枠に入れる。
+interface VideoJob { file: Blob; clip: Clip; forDate: string; slot: number; replace: boolean }
+const saveVideoJob = (job: VideoJob) => store.setMeta('videoJob', job);
+const clearVideoJob = () => store.setMeta('videoJob', null);
+async function editVideo(file: Blob, forDate: string, slot: number, replace: boolean) {
+  const blob = await openVideoEditor(file, (clip) => saveVideoJob({ file, clip, forDate, slot, replace }));
+  if (!blob) await clearVideoJob(); // やめたときは控えも捨てる
+  return blob;
+}
+async function finishVideo(blob: Blob, forDate: string, slot: number, replace: boolean) {
+  const id = uid();
+  await store.putPhoto(id, blob);
+  await placeShot(forDate, slot, { id, video: true }, replace);
+  await clearVideoJob();
+}
+async function resumeVideoJob() {
+  const job = await store.getMeta<VideoJob | null>('videoJob');
+  if (!job?.file) return;
+  try {
+    await finishVideo(await resumeVideo(job.file, job.clip), job.forDate, job.slot, job.replace);
+  } catch (e) {
+    await clearVideoJob();
+    alertToast(`動画を作り直せませんでした：${(e as Error).message}`);
+  }
+}
+function alertToast(msg: string) {
+  const el = h('div', { class: 'toast', role: 'status' }, msg);
+  document.body.append(el);
+  setTimeout(() => el.remove(), 5000);
+}
+
 function pickPhoto(slot: number) {
   const input = h('input', { type: 'file', accept: canMakeVideo() ? 'image/*,video/*' : 'image/*' }) as HTMLInputElement;
   input.onchange = async () => {
@@ -561,11 +594,16 @@ function pickPhoto(slot: number) {
     // 動画：使うところと明るさを選び、その部分だけを作り直して保存（2026-12-07 kimumitsu）
     const isVideo = f.type.startsWith('video/');
     const forDate = date;
-    const blob = isVideo ? await openVideoEditor(f) : await openPhotoEditor(f);
+    if (isVideo) {
+      const blob = await editVideo(f, forDate, slot, true);
+      if (blob) await finishVideo(blob, forDate, slot, true);
+      return;
+    }
+    const blob = await openPhotoEditor(f);
     if (!blob) return;
     const id = uid();
     await store.putPhoto(id, blob);
-    await placeShot(forDate, slot, isVideo ? { id, video: true } : { id }, true);
+    await placeShot(forDate, slot, { id }, true);
   };
   input.click();
 }
@@ -614,12 +652,16 @@ async function pickGooglePhoto(slot: number) {
         res();
       }));
     }
-    const isVideo = got.type.startsWith('video/');
-    const blob = isVideo ? await openVideoEditor(got) : await openPhotoEditor(got);
+    if (got.type.startsWith('video/')) {
+      const blob = await editVideo(got, forDate, slot, false);
+      if (blob) await finishVideo(blob, forDate, slot, false);
+      return;
+    }
+    const blob = await openPhotoEditor(got);
     if (!blob) return;
     const id = uid();
     await store.putPhoto(id, blob);
-    await placeShot(forDate, slot, isVideo ? { id, video: true } : { id }, false);
+    await placeShot(forDate, slot, { id }, false);
   } catch (e) {
     if (win && !win.closed) win.close();
     photoStatus((e as Error).message);
@@ -959,7 +1001,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 store.askPersist();
-load(today).catch((e) => {
+load(today).then(() => resumeVideoJob()).catch((e) => {
   root.textContent = `開けませんでした：${(e as Error).message}`;
 });
 
@@ -974,7 +1016,7 @@ async function checkNewVersion() {
     const latest = /assets\/index-[\w-]+\.js/.exec(html)?.[0];
     const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
     // 字を打っている最中・保存待ち・写真を見ている最中は入れ替えない（次に戻ってきたときにする）
-    if (latest && !mine.endsWith(latest) && !typing && saveTimer === undefined && !document.querySelector('.viewer, .ed-sheet')) {
+    if (latest && !mine.endsWith(latest) && !typing && saveTimer === undefined && !document.querySelector('.viewer, .ed-sheet, .toast.making')) {
       // 同じ版へは1回だけ読み直す。公開直後は GitHub 側の配り所によって新旧が混ざり、読み直しが止まらなくなることがあるため（2026-12-08 起動しない件）
       if (sessionStorage.getItem('kioku-reloaded') === latest) return;
       sessionStorage.setItem('kioku-reloaded', latest);
