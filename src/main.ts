@@ -53,7 +53,7 @@ async function persist() {
   saveTimer = undefined;
   const d = day;
   // ×で消したカレンダーの予定の控えだけでも残す（ただし「書いた日」には数えない）
-  if (isEmpty(d) && !d.hiddenCal?.length && !d.events.length) {
+  if (isEmpty(d) && !d.hiddenCal?.length && !d.hidden?.length && !d.events.length) {
     if (saved) { await store.deleteDay(d.date); saved = false; }
   } else {
     await store.putDay(d);
@@ -306,6 +306,9 @@ const SRC_TAG = { calendar: 'Calendar', mail: 'Mail' } as const;
 
 function secEvents() {
   const fromTodo = doneOn(todos, date);
+  // ToDo・メモから来た行も×で見えなくできる（日記にだけ効く。ToDo・メモ自体は消えない。2026-12-14 kimumitsu「任意のものだけ表示」）
+  const hid = new Set(day.hidden ?? []);
+  const hideRow = (key: string) => commit({ ...day, hidden: [...(day.hidden ?? []), key] });
   // 並び：自分で書いたもの（とメールから入れたもの）→ ToDo → メモ → カレンダー（2026-11-30 kimumitsu「書き込んだものを上に」）
   const items = [
     ...day.events.filter((e) => e.src !== 'calendar').map((e) =>
@@ -314,16 +317,18 @@ function secEvents() {
         h('span', { class: 'event-text' }, e.text),
         e.src === 'mail' ? h('span', { class: 'from-todo' }, SRC_TAG.mail) : null,
         delBtn(e.text, () => commit({ ...day, events: day.events.filter((x) => x.id !== e.id) })))),
-    ...fromTodo.map((t) =>
+    ...fromTodo.filter((t) => !hid.has(`todo:${t.id}`)).map((t) =>
       h('li', { class: 'event todo-done' },
         h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '✓'),
         h('span', { class: 'event-text' }, t.text),
-        h('span', { class: 'from-todo', title: 'ToDoでチェックを外すと消えます' }, 'ToDo'))),
-    ...memoEventsFor(date).map((e) =>
+        h('span', { class: 'from-todo', title: 'ToDoでチェックを外すと消えます' }, 'ToDo'),
+        delBtn(t.text, () => hideRow(`todo:${t.id}`)))),
+    ...memoEventsFor(date).filter((e) => !hid.has(`memo:${e.id}`)).map((e) =>
       h('li', { class: 'event from-memo' },
         h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '・'),
         h('button', { class: 'event-text event-link', onclick: () => { switchTab('memo'); openMemo(e.id); } }, e.text),
-        h('span', { class: 'from-todo', title: 'メモで消すと消えます' }, 'Memo'))),
+        h('span', { class: 'from-todo', title: 'メモで消すと消えます' }, 'Memo'),
+        delBtn(e.text, () => hideRow(`memo:${e.id}`)))),
   ];
   const list = h('ul', { class: 'events' }, ...items);
   const cal = h('div', { id: 'cal-events' });
@@ -370,13 +375,16 @@ async function fillCal(box: HTMLElement, list: HTMLElement) {
         delBtn(t, () => commit({ ...day, events: day.events.filter((e) => !(e.src === 'calendar' && e.text === t)), hiddenCal: [...(day.hiddenCal ?? []), t] }))));
     }
     // 消したものがある日、またはログイン中は「読み直す」を出す
-    if (day.hiddenCal?.length || drive.hasToken()) {
+    const nHidden = (day.hiddenCal?.length ?? 0) + (day.hidden?.length ?? 0);
+    if (nHidden || drive.hasToken()) {
       box.append(h('button', { type: 'button', class: 'chip quiet cal-reload', onclick: () => {
         google.forgetSuggestions(forDate);
-        commit({ ...day, hiddenCal: undefined });
-      } }, day.hiddenCal?.length ? `↻ カレンダーを読み直す（消した${day.hiddenCal.length}件も戻す）` : '↻ カレンダーを読み直す'));
+        commit({ ...day, hiddenCal: undefined, hidden: undefined });
+      } }, nHidden ? `↻ 読み直す（消した${nHidden}件も戻す）` : '↻ カレンダーを読み直す'));
     }
   };
+  // 画面に付いてから描く（ここで呼ぶとまだ画面に付いていないので何も出なかった）
+  await Promise.resolve();
   paint(calMemo()[forDate] ?? []);
   if (!drive.hasToken()) return;
   const live = (await google.suggestionsFor(forDate)).filter((s) => s.src === 'calendar').map((s) => s.text);

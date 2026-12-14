@@ -118,6 +118,8 @@ export interface Day {
   hearts: number;
   /** カレンダーの予定のうち、×で見えなくしたもの（予定の名前）。2026-11-30 */
   hiddenCal?: string[];
+  /** ToDo・メモから読み出した行のうち、×で見えなくしたもの（'todo:ID' / 'memo:ID'）。2026-12-14 */
+  hidden?: string[];
   updatedAt: number;
 }
 
@@ -153,6 +155,7 @@ export function normalizeDay(raw: Partial<Day> & { date: string; talks?: Talk[] 
     people: raw.people ?? [],
     hearts: Math.max(0, Math.min(3, raw.hearts ?? 0)),
     hiddenCal: raw.hiddenCal?.length ? [...raw.hiddenCal] : undefined,
+    hidden: raw.hidden?.length ? [...raw.hidden] : undefined,
     updatedAt: raw.updatedAt ?? 0,
   };
 }

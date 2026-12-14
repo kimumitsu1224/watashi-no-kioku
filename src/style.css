@@ -349,11 +349,11 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 .gphoto { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); font-size: 11px; padding: 2px 8px; min-height: 26px; white-space: nowrap; background: rgba(255,255,255,.8); }
 
 /* 2026-11-28 できごとは小さめの字で、たくさんあってもパッと見渡せるように */
-.events .event { min-height: 30px; font-size: 13px; line-height: 1.45; gap: 6px; }
+.events .event { min-height: 24px; font-size: 13px; line-height: 1.4; gap: 6px; border-bottom: none; padding: 1px 0; }
 .events .event-mark { width: 18px; }
 .events .todo-done .event-mark { height: 18px; line-height: 18px; font-size: 11px; }
 .events .from-todo { font-size: 10px; padding: 0 6px; }
-.events .del { width: 30px; height: 30px; font-size: 16px; }
+.events .del { width: 26px; height: 24px; font-size: 15px; }
 .suggest-chip { font-size: 12px; padding: 2px 6px 2px 8px; min-height: 28px; }
 .suggest-chip .from-todo { font-size: 10px; padding: 0 6px; }
 
