@@ -120,6 +120,8 @@ export interface Day {
   hiddenCal?: string[];
   /** ToDo・メモから読み出した行のうち、×で見えなくしたもの（'todo:ID' / 'memo:ID'）。2026-12-14 */
   hidden?: string[];
+  /** できごとを「確定」したか（確定すると×と確定ボタンが消える。見出しの長押しで戻る）。2026-12-14 */
+  fixed?: boolean;
   updatedAt: number;
 }
 
@@ -156,6 +158,7 @@ export function normalizeDay(raw: Partial<Day> & { date: string; talks?: Talk[] 
     hearts: Math.max(0, Math.min(3, raw.hearts ?? 0)),
     hiddenCal: raw.hiddenCal?.length ? [...raw.hiddenCal] : undefined,
     hidden: raw.hidden?.length ? [...raw.hidden] : undefined,
+    fixed: raw.fixed || undefined,
     updatedAt: raw.updatedAt ?? 0,
   };
 }

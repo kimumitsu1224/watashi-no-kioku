@@ -545,3 +545,9 @@ body.viewer-open { overflow: hidden; }
 /* 動画を裏で作っているあいだ：画面は見えなくするが、再生と描き写しは続けるため消さずに外へずらす（2026-12-13） */
 .ed-sheet.ed-bg { opacity: 0; pointer-events: none; transform: translateX(-200vw); }
 .toast.making { white-space: nowrap; }
+/* できごとの「確定」（2026-12-14）。確定したら消える。見出しの長押しで戻す */
+.ev-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.ev-fix { font-size: 12px; min-height: 28px; padding: 2px 16px; background: var(--tone); color: var(--tone-ink); font-weight: 700; }
+.sec-head.long-press { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; border-radius: 10px; transition: background .15s; }
+.sec-head.long-press.pressing { background: color-mix(in srgb, var(--tone) 35%, transparent); }
+.sec-head.long-press.armed { background: color-mix(in srgb, var(--tone) 75%, transparent); }

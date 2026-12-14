@@ -53,7 +53,7 @@ async function persist() {
   saveTimer = undefined;
   const d = day;
   // ×で消したカレンダーの予定の控えだけでも残す（ただし「書いた日」には数えない）
-  if (isEmpty(d) && !d.hiddenCal?.length && !d.hidden?.length && !d.events.length) {
+  if (isEmpty(d) && !d.hiddenCal?.length && !d.hidden?.length && !d.fixed && !d.events.length) {
     if (saved) { await store.deleteDay(d.date); saved = false; }
   } else {
     await store.putDay(d);
@@ -254,7 +254,7 @@ function section(no: number, title: string, hint: string, tone: string, ...body:
   return h('section', { class: `sec tone-${tone}`, id: `sec-${no}` },
     h('div', { class: 'sec-head' },
       h('h2', {}, title),
-      h('span', { class: 'sec-hint' }, hint)),
+      hint ? h('span', { class: 'sec-hint' }, hint) : null),
     ...body);
 }
 
@@ -309,6 +309,8 @@ function secEvents() {
   // ToDo・メモから来た行も×で見えなくできる（日記にだけ効く。ToDo・メモ自体は消えない。2026-12-14 kimumitsu「任意のものだけ表示」）
   const hid = new Set(day.hidden ?? []);
   const hideRow = (key: string) => commit({ ...day, hidden: [...(day.hidden ?? []), key] });
+  // 確定したら×は出さない（2026-12-14 kimumitsu「見た目シンプルに」）
+  const del = (label: string, fn: () => void) => (day.fixed ? null : delBtn(label, fn));
   // 並び：自分で書いたもの（とメールから入れたもの）→ ToDo → メモ → カレンダー（2026-11-30 kimumitsu「書き込んだものを上に」）
   const items = [
     ...day.events.filter((e) => e.src !== 'calendar').map((e) =>
@@ -316,31 +318,56 @@ function secEvents() {
         h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '・'),
         h('span', { class: 'event-text' }, e.text),
         e.src === 'mail' ? h('span', { class: 'from-todo' }, SRC_TAG.mail) : null,
-        delBtn(e.text, () => commit({ ...day, events: day.events.filter((x) => x.id !== e.id) })))),
+        del(e.text, () => commit({ ...day, events: day.events.filter((x) => x.id !== e.id) })))),
     ...fromTodo.filter((t) => !hid.has(`todo:${t.id}`)).map((t) =>
       h('li', { class: 'event todo-done' },
         h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '✓'),
         h('span', { class: 'event-text' }, t.text),
         h('span', { class: 'from-todo', title: 'ToDoでチェックを外すと消えます' }, 'ToDo'),
-        delBtn(t.text, () => hideRow(`todo:${t.id}`)))),
+        del(t.text, () => hideRow(`todo:${t.id}`)))),
     ...memoEventsFor(date).filter((e) => !hid.has(`memo:${e.id}`)).map((e) =>
       h('li', { class: 'event from-memo' },
         h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '・'),
         h('button', { class: 'event-text event-link', onclick: () => { switchTab('memo'); openMemo(e.id); } }, e.text),
         h('span', { class: 'from-todo', title: 'メモで消すと消えます' }, 'Memo'),
-        delBtn(e.text, () => hideRow(`memo:${e.id}`)))),
+        del(e.text, () => hideRow(`memo:${e.id}`)))),
   ];
   const list = h('ul', { class: 'events' }, ...items);
   const cal = h('div', { id: 'cal-events' });
   fillCal(cal, list);
   const suggest = h('div', { id: 'suggest', class: 'suggest', hidden: true });
-  fillSuggest(suggest);
-  return section(1, '今日のできごと', '1行ずつ', 'sky',
+  if (!day.fixed) fillSuggest(suggest);
+  const sec = section(1, '今日のできごと', '', 'sky',
     list,
     cal,
     suggest,
     adder('できごとを1行で', LIMITS.eventChars, (text) =>
       commit({ ...day, events: [...day.events, { id: uid(), text, src: 'manual' }] }), 'add-event'));
+  // 見出しを長押し（0.5秒）すると確定を解いて、カレンダーも読み直す（2026-12-14 kimumitsu）
+  const head = sec.querySelector<HTMLElement>('.sec-head')!;
+  head.classList.add('long-press');
+  onLongPress(head, () => {
+    google.forgetSuggestions(date);
+    commit({ ...day, fixed: undefined });
+  });
+  return sec;
+}
+
+/** 長押し（0.5秒、指がほとんど動かないとき）で fn。0.5秒たったらブルッと知らせ、指を離した瞬間に動く */
+function onLongPress(el: HTMLElement, fn: () => void) {
+  let timer = 0, armed = false, x0 = 0, y0 = 0;
+  const stop = () => { clearTimeout(timer); timer = 0; armed = false; el.classList.remove('pressing', 'armed'); };
+  el.addEventListener('pointerdown', (e) => {
+    x0 = e.clientX; y0 = e.clientY;
+    el.classList.add('pressing');
+    timer = window.setTimeout(() => { timer = 0; armed = true; el.classList.add('armed'); navigator.vibrate?.(15); }, 500);
+  });
+  el.addEventListener('pointermove', (e) => { if ((timer || armed) && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) stop(); });
+  el.addEventListener('pointerup', () => { const go = armed; stop(); if (go) { window.getSelection()?.removeAllRanges(); setTimeout(fn, 0); } });
+  el.addEventListener('pointercancel', stop);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('selectstart', (e) => e.preventDefault());
+  el.addEventListener('dblclick', fn); // パソコンではダブルクリックでも
 }
 
 // カレンダーの予定は最初から全部出す。いらないものは×で見えなくし、「読み直す」で戻せる（2026-11-30 kimumitsu）
@@ -372,15 +399,14 @@ async function fillCal(box: HTMLElement, list: HTMLElement) {
         h('span', { class: 'event-mark', 'aria-hidden': 'true' }, '・'),
         h('span', { class: 'event-text' }, t),
         h('span', { class: 'from-todo' }, SRC_TAG.calendar),
-        delBtn(t, () => commit({ ...day, events: day.events.filter((e) => !(e.src === 'calendar' && e.text === t)), hiddenCal: [...(day.hiddenCal ?? []), t] }))));
+        day.fixed ? null : delBtn(t, () => commit({ ...day, events: day.events.filter((e) => !(e.src === 'calendar' && e.text === t)), hiddenCal: [...(day.hiddenCal ?? []), t] }))));
     }
-    // 消したものがある日、またはログイン中は「読み直す」を出す
+    // 確定前だけ「確定」ボタン（消したものがあれば「戻す」も）。確定したらボタンは消える（2026-12-14 kimumitsu）
     const nHidden = (day.hiddenCal?.length ?? 0) + (day.hidden?.length ?? 0);
-    if (nHidden || drive.hasToken()) {
-      box.append(h('button', { type: 'button', class: 'chip quiet cal-reload', onclick: () => {
-        google.forgetSuggestions(forDate);
-        commit({ ...day, hiddenCal: undefined, hidden: undefined });
-      } }, nHidden ? `↻ 読み直す（消した${nHidden}件も戻す）` : '↻ カレンダーを読み直す'));
+    if (!day.fixed && (list.children.length || nHidden)) {
+      box.append(h('div', { class: 'ev-actions' },
+        nHidden ? h('button', { type: 'button', class: 'chip quiet cal-reload', onclick: () => commit({ ...day, hiddenCal: undefined, hidden: undefined }) }, `消した${nHidden}件を戻す`) : null,
+        h('button', { type: 'button', class: 'chip ev-fix', onclick: () => commit({ ...day, fixed: true }) }, '確定')));
     }
   };
   // 画面に付いてから描く（ここで呼ぶとまだ画面に付いていないので何も出なかった）
@@ -507,7 +533,7 @@ function thoughtsEditor(show: () => void): HTMLElement[] {
 function secPhotos() {
   // 写真がまだない日は、大きな空き枠を出さず細い1行だけ（2026-12-03 kimumitsu「空欄が大きい」）
   if (!day.photos.length) {
-    return section(3, 'ベストショット', '3枚まで', 'sun',
+    return section(3, 'ベストショット', '', 'sun',
       h('div', { class: 'shots-empty' },
         h('button', { class: 'shots-empty-btn', onclick: () => pickPhoto(0) }, canMakeVideo() ? '＋ 写真・動画を選ぶ' : '＋ 写真を選ぶ'),
         drive.isConfigured() ? h('button', { class: 'shots-empty-btn', onclick: () => pickGooglePhoto(0) }, 'Googleフォトから') : null),
@@ -535,7 +561,7 @@ function secPhotos() {
       slots.push(h('div', { class: 'shot ghost', 'aria-hidden': 'true' }));
     }
   }
-  return section(3, 'ベストショット', '3枚まで', 'sun', h('div', { class: 'shots' }, ...slots),
+  return section(3, 'ベストショット', '', 'sun', h('div', { class: 'shots' }, ...slots),
     h('p', { id: 'photo-status', class: 'sync-status', 'aria-live': 'polite', hidden: true }));
 }
 
@@ -718,7 +744,7 @@ function secPeople() {
     cards = await store.allPeople();
   };
   const flip = (p: Person) => commit({ ...day, people: day.people.map((x) => (x.id === p.id ? { ...x, kind: x.kind === 'work' ? 'private' : 'work' } : x)) });
-  return section(4, '今日はだれと', '名前とひとこと', 'aqua',
+  return section(4, '今日はだれと', '', 'aqua',
     day.people.length
       ? h('ul', { class: 'people' }, ...day.people.map((p) =>
           h('li', { class: 'person' },
