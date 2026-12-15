@@ -32,19 +32,13 @@ for i in range(6):
     yy=y0+28+i*48
     pts=[(x0-14+12*math.cos(t/10*2*math.pi), yy+9*math.sin(t/10*2*math.pi)) for t in range(11)]
     line(R(pts), w=5.5)
-# 罫線
-for k,yy in enumerate([270,312,354]):
-    line(R([(x0+30,yy),(x1-30 - (60 if k==2 else 0),yy)]), w=5)
-# ページの落書き：おひさま
-cx,cy,r=200,190,30
-line(R([(cx+r*math.cos(t/16*2*math.pi), cy+r*math.sin(t/16*2*math.pi)) for t in range(17)]), w=5.5)
-for k in range(8):
-    a=k/8*2*math.pi
-    line(R([(cx+(r+10)*math.cos(a),cy+(r+10)*math.sin(a)),(cx+(r+24)*math.cos(a),cy+(r+24)*math.sin(a))]), w=5)
-line(R([(cx-11,cy-6),(cx-9,cy-3)]),w=6); line(R([(cx+9,cy-6),(cx+11,cy-3)]),w=6)
-line(R([(cx-12,cy+8),(cx-5,cy+14),(cx+5,cy+14),(cx+12,cy+8)]),w=4.5)
-# 小さな雲
-line(R([(268,215),(276,200),(292,198),(300,186),(318,190),(326,204),(320,218),(268,218)]),w=5)
+# ページに子どもの絵（本人の子どもが描いた鉛筆画を線だけにしたもの。2026-12-15 本人が「この絵を使っていい」と）
+import base64, os
+here=os.path.dirname(os.path.abspath(__file__))
+b64=base64.b64encode(open(os.path.join(here,'icon-drawing.png'),'rb').read()).decode()
+dw,dh=196,256
+ix,iy=(x0+x1)/2-dw/2+4,(y0+y1)/2-dh/2+4
+out.append(f'<image href="data:image/png;base64,{b64}" x="{ix}" y="{iy}" width="{dw}" height="{dh}" transform="rotate({A} {C[0]} {C[1]})"/>')
 # 鉛筆（右下から左上へ斜め）
 P=(338,318); B=-52  # 先端の位置と向き
 L,Wd=150,30
@@ -70,6 +64,5 @@ line([at(L-34,-Wd/2),at(L-34,Wd/2)]); line([at(L-24,-Wd/2),at(L-24,Wd/2)],w=4.5)
 er=[at(L,-Wd/2),at(L+22,-Wd/2+3),at(L+26,0),at(L+22,Wd/2-3),at(L,Wd/2)]
 line(er)
 # ノートに書きかけの線（鉛筆の先から）
-line([at(-4,2),(P[0]-40,P[1]+30)][::-1],w=4.5)
 svg=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#ffffff"/>'+''.join(out)+'</svg>'
 open('public/icon.svg','w').write(svg)
