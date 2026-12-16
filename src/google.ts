@@ -348,8 +348,12 @@ export async function pickFromGooglePhotos(win: Window | null, onStatus: (msg: s
       }
       return b.type.startsWith('video/') ? b : new Blob([b], { type: item.mediaFile!.mimeType || 'video/mp4' });
     }
-    // 長辺2048pxでもらう（補正したあと1600pxにして保存する）
-    return await (await api(`${item.mediaFile!.baseUrl}=w2048-h2048`)).blob();
+    // 元の写真（オリジナル）でもらう（2026-12-16 kimumitsu「写真基本オリジナルデータで」）。
+    // HEIC などブラウザで表示できない形のときだけ、Googleに元の大きさのJPEGにしてもらう。
+    const mt = item.mediaFile!.mimeType || '';
+    const ok = !mt || /^image\/(jpeg|png|webp|gif|avif)$/.test(mt);
+    const ph = await (await api(`${item.mediaFile!.baseUrl}${ok ? '=d' : '=w16383-h16383'}`)).blob();
+    return ph.type.startsWith('image/') ? ph : new Blob([ph], { type: ok && mt ? mt : 'image/jpeg' });
   } finally {
     api(`${PICKER}/sessions/${s.id}`, { method: 'DELETE' }).catch(() => {});
   }

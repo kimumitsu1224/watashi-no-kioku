@@ -96,7 +96,7 @@ export async function api(url: string, init: RequestInit = {}): Promise<Response
   if (!hasToken()) throw new Error('ログインの期限が切れました。もう一度「同期」を押してください');
   const res = await fetch(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token!.value}` } });
   if (res.status === 401) { keepToken(null); throw new Error('ログインの期限が切れました。もう一度「同期」を押してください'); }
-  if (!res.ok) throw Object.assign(new Error(`Googleとのやりとりに失敗しました（${res.status}）`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(`Googleとのやりとりに失敗しました（${res.status}）`), { status: res.status, range: res.headers.get('Range') ?? '' });
   return res;
 }
 
@@ -150,8 +150,42 @@ async function putResumable(meta: Record<string, unknown>, body: Blob, id?: stri
   });
   const session = start.headers.get('Location');
   if (!session) throw new Error('大きいファイルを送る準備ができませんでした');
-  const res = await api(session, { method: 'PUT', headers: { 'Content-Type': body.type || 'application/octet-stream' }, body });
-  return ((await res.json()) as { id: string }).id;
+  // 大きい動画（10分で数百MB、2026-12-16）は16MBずつ小分けにして送る。途中で電波が切れても、その切れ目からやり直せる
+  const CHUNK = 16 * 1024 * 1024;
+  if (body.size <= CHUNK) {
+    const res = await api(session, { method: 'PUT', headers: { 'Content-Type': body.type || 'application/octet-stream' }, body });
+    return ((await res.json()) as { id: string }).id;
+  }
+  let pos = 0;
+  let tries = 0;
+  while (pos < body.size) {
+    const end = Math.min(pos + CHUNK, body.size);
+    try {
+      const res = await api(session, { method: 'PUT', headers: { 'Content-Range': `bytes ${pos}-${end - 1}/${body.size}` }, body: body.slice(pos, end) });
+      return ((await res.json()) as { id: string }).id; // 最後のひと塊が届いた
+    } catch (e) {
+      const st = (e as { status?: number }).status;
+      if (st === 308) { pos = end; tries = 0; continue; } // 「ここまで受け取った、続きをどうぞ」
+      if (st === 401 || ++tries > 3 || (st && st < 500)) throw e;
+      // 通信が切れた・混んでいた：どこまで届いたか聞いてから続きを送る
+      await new Promise((r) => setTimeout(r, 2000 * tries));
+      pos = await uploadedSoFar(session, body.size);
+    }
+  }
+  throw new Error('大きいファイルを送りきれませんでした');
+}
+
+/** 小分け送りで、ドライブがどこまで受け取ったか（Range: bytes=0-N の次の位置） */
+async function uploadedSoFar(session: string, total: number): Promise<number> {
+  try {
+    await api(session, { method: 'PUT', headers: { 'Content-Range': `bytes */${total}` } });
+    return total;
+  } catch (e) {
+    const err = e as { status?: number; range?: string };
+    if (err.status !== 308) throw e;
+    const m = /bytes=0-(\d+)/.exec(err.range ?? '');
+    return m ? Number(m[1]) + 1 : 0;
+  }
 }
 
 /** 添付ファイルの名前などのメモ（description）を読む */

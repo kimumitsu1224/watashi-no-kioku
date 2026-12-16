@@ -1,6 +1,6 @@
 // 写真補正の画面。開くと全画面のシートが出て、「この写真を使う」で補正済みの写真を返す。
 
-import { type Aspect, type EditState, Editor, initialEdit, loadSource } from './photo.ts';
+import { type Aspect, type EditState, Editor, initialEdit, isUntouched, keepsAsIs, loadSource } from './photo.ts';
 import { h, clear } from './dom.ts';
 
 const ASPECTS: [Aspect, string][] = [['orig', 'そのまま'], ['1:1', '正方形'], ['4:3', '横 4:3'], ['3:4', '縦 3:4'], ['16:9', '横長']];
@@ -72,6 +72,8 @@ export async function openPhotoEditor(file: Blob): Promise<Blob | null> {
     const useBtn = h('button', { class: 'send', onclick: async () => {
       useBtn.setAttribute('disabled', '');
       useBtn.textContent = '保存中…';
+      // 何も触っていなければ元の写真をそのまま使う（2026-12-16 kimumitsu「写真基本オリジナルデータで」）
+      if (isUntouched(st) && keepsAsIs(file.type)) { close(file); return; }
       try { close(await ed.toBlob(st)); } catch { close(null); }
     } }, 'この写真を使う') as HTMLButtonElement;
 

@@ -1,5 +1,5 @@
 // ベストショットの簡単補正：切り抜き・拡大・回転・明るさ・くっきり（シャープ）。
-// 元の写真には触らず、補正したコピー（JPEG）を作って返す。
+// 何も触らなければ元の写真そのまま。触ったときだけ、補正したコピー（JPEG・元の大きさ）を作って返す。
 
 export type Aspect = 'orig' | '1:1' | '4:3' | '3:4' | '16:9';
 
@@ -15,8 +15,17 @@ export interface EditState {
 
 export const initialEdit = (): EditState => ({ rot: 0, aspect: 'orig', zoom: 1, cx: 0.5, cy: 0.5, bright: 0, sharp: 0 });
 
-const SOURCE_MAX = 2400; // 読み込み時にこれ以上は縮める（スマホのメモリ対策）
-export const OUTPUT_MAX = 1600; // 保存する写真の長辺
+// 写真は基本オリジナルのまま（2026-12-16 kimumitsu「写真基本オリジナルデータで」）。
+// 手を加えたときだけ作り直すが、そのときも縮めずに元の大きさで保存する。
+// ただしスマホの描き板（canvas）は大きすぎると真っ白になるので、画素数だけ上限をつける（約1600万画素）。
+const SOURCE_PIXELS = 16_000_000;
+export const OUTPUT_MAX = 100_000; // 保存する写真の長辺（実質しばらない）
+const JPEG_QUALITY = 0.95;
+
+/** 何も手を加えていないか（そのときは元のファイルをそのまま保存する） */
+export const isUntouched = (st: EditState) => st.rot === 0 && st.aspect === 'orig' && st.zoom === 1 && st.bright === 0 && st.sharp === 0;
+/** ブラウザでそのまま表示できる写真の形（HEIC などは表示できないので作り直す） */
+export const keepsAsIs = (type: string) => /^image\/(jpeg|png|webp|gif|avif)$/.test(type);
 
 /** 明るさとくっきりを画素に直接かける（テストしやすいように単独の関数） */
 export function adjustPixels(src: Uint8ClampedArray, w: number, h: number, bright: number, sharp: number): Uint8ClampedArray {
@@ -47,7 +56,7 @@ export async function loadSource(file: Blob): Promise<HTMLCanvasElement> {
   } catch {
     bmp = await createImageBitmap(file);
   }
-  const s = Math.min(1, SOURCE_MAX / Math.max(bmp.width, bmp.height));
+  const s = Math.min(1, Math.sqrt(SOURCE_PIXELS / (bmp.width * bmp.height)));
   const c = document.createElement('canvas');
   c.width = Math.round(bmp.width * s);
   c.height = Math.round(bmp.height * s);
@@ -131,6 +140,6 @@ export class Editor {
 
   toBlob(st: EditState): Promise<Blob> {
     const c = this.render(st, OUTPUT_MAX);
-    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('写真を保存できませんでした'))), 'image/jpeg', 0.86));
+    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('写真を保存できませんでした'))), 'image/jpeg', JPEG_QUALITY));
   }
 }
