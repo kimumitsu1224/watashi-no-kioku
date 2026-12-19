@@ -14,6 +14,7 @@ import * as sync from './sync.ts';
 import * as google from './google.ts';
 import * as notify from './notify.ts';
 import { openViewer } from './viewer.ts';
+import { prefetchThumbs, thumbNow, thumbUrl } from './thumb.ts';
 import { canMakeVideo, openVideoEditor, resumeVideo, type Clip } from './video-ui.ts';
 import { SCOPES, SCOPE as SCOPES_BY } from './google-config.ts';
 import { openCalendar, pickDate } from './calendar.ts';
@@ -38,6 +39,7 @@ let newDue: DueType = 'on';
 let newDate = today;
 let newText = '';
 const photoUrls = new Map<string, string>();
+let shotsDate = ''; // ベストショットを最後に描いた日（日送りの直後かどうか）
 
 const root = document.getElementById('app')!;
 
@@ -97,6 +99,12 @@ async function load(d: string, opt: { keepScroll?: boolean } = {}) {
   await loadMemo(render, memoHooks);
   render();
   if (!opt.keepScroll) window.scrollTo({ top: 0 });
+  // となりの日の写真・動画の見本を先に用意しておく（日送りしたときすぐ出るように）
+  setTimeout(() => {
+    if (date !== d) return;
+    prefetchThumbs(day.photos);
+    for (const n of [-1, 1]) store.getDay(addDays(d, n)).then((x) => { if (x && date === d) prefetchThumbs(normalizeDay(x).photos); }).catch(() => {});
+  }, 400);
 }
 /** 自分で何か書いた日（続けて◯日を数える用） */
 const writtenDates = async () => (await store.allDays()).map(normalizeDay).filter((x) => !isEmpty(x)).map((x) => x.date);
@@ -544,11 +552,27 @@ function secPhotos() {
     const p = day.photos[i];
     if (p) {
       // 動画は音なしでくり返し小さく流しておき、▶の印を付ける（2026-12-07）
+      // 枠にはまず小さな見本（thumb.ts）を出す。動画はその上で、日送りが落ち着いてから動き出す（2026-12-19 kimumitsu「スワイプで動画のサムネイルが遅れる」）
+      const ready = thumbNow(p.id);
       const img = p.video
-        ? h('video', { muted: true, autoplay: true, loop: true, playsinline: true, preload: 'metadata', 'aria-label': `ベストショット${i + 1}（動画）` }) as HTMLVideoElement
-        : h('img', { alt: `ベストショット${i + 1}`, loading: 'lazy' }) as HTMLImageElement;
-      if (p.video) (img as HTMLVideoElement).muted = true;
-      photoUrl(p.id).then((u) => { if (u) img.src = u; });
+        ? h('video', { muted: true, loop: true, playsinline: true, preload: 'none', 'aria-label': `ベストショット${i + 1}（動画）` }) as HTMLVideoElement
+        : h('img', { alt: `ベストショット${i + 1}`, decoding: 'async' }) as HTMLImageElement;
+      if (p.video) {
+        const v = img as HTMLVideoElement;
+        v.muted = true;
+        if (ready) v.poster = ready;
+        else thumbUrl(p.id, true).then((u) => { if (u && !v.currentSrc) v.poster = u; });
+        const shownDate = date;
+        const wait = shotsDate === date ? 0 : 350; // 同じ日の描き直しならすぐ、日送りした直後は少し待つ
+        setTimeout(() => {
+          if (date !== shownDate || !v.isConnected) return; // もう別の日へ送られた
+          photoUrl(p.id).then((u) => { if (u && v.isConnected) { v.src = u; v.play().catch(() => {}); } });
+        }, wait);
+      } else if (ready) {
+        img.src = ready;
+      } else {
+        thumbUrl(p.id, false).then(async (u) => { img.src = u ?? (await photoUrl(p.id)) ?? ''; });
+      }
       // 写真をタップすると画面いっぱいに大きく見る。差し替え・外すはその画面の下に（2026-11-29）
       slots.push(h('figure', { class: p.video ? 'shot is-video' : 'shot', onclick: () => viewPhotos(i) }, img,
         p.video ? h('span', { class: 'video-mark', 'aria-hidden': 'true' }, '▶') : null));
@@ -561,6 +585,7 @@ function secPhotos() {
       slots.push(h('div', { class: 'shot ghost', 'aria-hidden': 'true' }));
     }
   }
+  shotsDate = date;
   return section(3, 'ベストショット', '', 'sun', h('div', { class: 'shots' }, ...slots),
     h('p', { id: 'photo-status', class: 'sync-status', 'aria-live': 'polite', hidden: true }));
 }

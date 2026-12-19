@@ -89,7 +89,8 @@ export const deleteMemo = (id: string) => run('memos', 'readwrite', (s) => s.del
 
 export const getPhoto = (id: string) => run<Blob | undefined>('photos', 'readonly', (s) => s.get(id));
 export const putPhoto = (id: string, blob: Blob) => run('photos', 'readwrite', (s) => s.put(blob, id)).then(onChange);
-export const deletePhoto = (id: string) => run('photos', 'readwrite', (s) => s.delete(id)).then(() => markDeleted(`photo:${id}`));
+export const deletePhoto = (id: string) => run('photos', 'readwrite', (s) => s.delete(id)).then(() => markDeleted(`photo:${id}`))
+  .then(() => run('meta', 'readwrite', (s) => s.delete(`thumb:${id}`)).catch(() => {})); // 枠用の見本（thumb.ts）も捨てる
 export const allPhotoIds = () => run<IDBValidKey[]>('photos', 'readonly', (s) => s.getAllKeys()).then((k) => k.map(String));
 
 export const allPeople = () => run<PersonCard[]>('people', 'readonly', (s) => s.getAll());
