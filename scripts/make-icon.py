@@ -60,9 +60,20 @@ path(wob(R([(x0,y0),(x1,y0),(x1,y1),(x0,y1)]),True,j=1.0), 2.0, 0.4)
 import base64, os
 here=os.path.dirname(os.path.abspath(__file__))
 b64=base64.b64encode(open(os.path.join(here,'icon-drawing.png'),'rb').read()).decode()
-dw,dh=196,256
-ix,iy=(x0+x1)/2-dw/2+12,(y0+y1)/2-dh/2+6
+dw,dh=178,232
+ix,iy=(x0+x1)/2-dw/2+12,y1-dh-6
 out.append(f'<image href="data:image/png;base64,{b64}" x="{ix}" y="{iy}" width="{dw}" height="{dh}" transform="rotate({A} {C[0]} {C[1]})" style="mix-blend-mode:multiply"/>')
+# ノートのタイトル「わたしのきおく」（2026-12-19 kimumitsu「アプリ名を上に。ノートのタイトルのような感じで」）
+# 文字は Zen Maru Gothic Bold の形を線（パス）にしたもの（scripts/icon-title.txt。どの端末でも同じ形で出るように）
+upm,tw=open(os.path.join(here,'icon-title.txt')).readline().split()
+tpath=open(os.path.join(here,'icon-title.txt')).read().split('\n',1)[1]
+lx,ly,lw,lh=x0+38,y0+14,x1-x0-50,38
+out.append(f'<g {G}>')
+out.append(f'<rect x="{lx}" y="{ly}" width="{lw}" height="{lh}" rx="3" fill="#ffffff" stroke="#3a3a3a" stroke-width="1.6"/>')
+out.append(f'<rect x="{lx+3}" y="{ly+3}" width="{lw-6}" height="{lh-6}" rx="2" fill="none" stroke="#8a8a8a" stroke-width="0.8"/>')
+sc=(lw-22)/float(tw)
+out.append(f'<path d="{tpath}" fill="{INK}" transform="translate({lx+11} {ly+lh/2+sc*float(upm)*0.36}) scale({sc:.5f})"/>')
+out.append('</g>')
 # 鉛筆の影（ノートの上に落ちる）
 # 鉛筆（右下から左上へ斜め）
 P=(338,318); B=-52  # 先端の位置と向き
