@@ -74,31 +74,39 @@ out.append(f'<rect x="{lx+3}" y="{ly+3}" width="{lw-6}" height="{lh-6}" rx="2" f
 sc=(lw-22)/float(tw)
 out.append(f'<path d="{tpath}" fill="{INK}" transform="translate({lx+11} {ly+lh/2+sc*float(upm)*0.36}) scale({sc:.5f})"/>')
 out.append('</g>')
-# 鉛筆の影（ノートの上に落ちる）
-# 鉛筆（右下から左上へ斜め）
-P=(338,318); B=-52  # 先端の位置と向き
-L,Wd=150,30
-def Pp(u,v):  # u: 先端からの距離, v: 幅方向
-    a=math.radians(180+B); ux,uy=math.cos(a),math.sin(a)
-    return (P[0]+ (-ux)*0 + ux*0, 0) # 使わない
-ang=math.radians(B)
-dx,dy=math.cos(ang),math.sin(ang)   # 先端→おしりの向き
-nx,ny=-dy,dx
-def at(u,v): return (P[0]+dx*u+nx*v, P[1]+dy*u+ny*v)
-# 本体
-line([at(52,-Wd/2),at(L,-Wd/2),at(L,Wd/2),at(52,Wd/2)])
-line([at(52,0),at(L-34,0)],w=4)
-# 削ったところ（ギザギザ）
-zig=[at(52,-Wd/2)]
-for i,v in enumerate([-Wd/2+8,-Wd/2+16,0,Wd/2-16,Wd/2-8]): zig.append(at(52+(6 if i%2==0 else -2),v))
-zig.append(at(52,Wd/2))
-line(zig,w=4.5)
-line([at(52,-Wd/2),at(0,0),at(52,Wd/2)])
-line([at(14,-5),at(0,0),at(14,5)],w=8)
-# 金具と消しゴム
-line([at(L-34,-Wd/2),at(L-34,Wd/2)]); line([at(L-24,-Wd/2),at(L-24,Wd/2)],w=4.5)
-er=[at(L,-Wd/2),at(L+22,-Wd/2+3),at(L+26,0),at(L+22,Wd/2-3),at(L,Wd/2)]
-line(er)
-# ノートに書きかけの線（鉛筆の先から）
+# 鉛筆（右下の先端から右上へ斜め）。2026-12-19 kimumitsu「鉛筆をもう少しリアルに」：
+# 白黒のまま、六角の軸の3面の明暗・削った木肌・黒鉛の芯・金具・消しゴム・ノートに落ちる影。ふちに鉛筆の線をうすく。
+P=(338,318); B=-52
+W=30; T0,T1,F1,E1=50,150,172,194   # 削り口・軸の終わり・金具の終わり・消しゴムの終わり（先端からの距離）
+grp=lambda dx=0,dy=0: f'transform="translate({P[0]+dx} {P[1]+dy}) rotate({B})"'
+out.append('<defs>'
+  '<linearGradient id="fer" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2f2f2"/><stop offset="0.35" stop-color="#b0b0b0"/><stop offset="0.6" stop-color="#e2e2e2"/><stop offset="1" stop-color="#6a6a6a"/></linearGradient>'
+  '<linearGradient id="era" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d0d0d0"/><stop offset="1" stop-color="#7c7c7c"/></linearGradient>'
+  '<linearGradient id="wood" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#f3f1ec"/><stop offset="1" stop-color="#d9d6cf"/></linearGradient>'
+  '</defs>')
+# 影
+out.append(f'<g {grp(9,12)}><polygon points="0,0 {T0},{-W/2} {E1},{-W/2} {E1},{W/2} {T0},{W/2}" fill="#000" opacity="0.25" filter="url(#sh)"/></g>')
+g=[f'<g {grp()}>']
+# 削った木の円すい
+g.append(f'<polygon points="{T0},{-W/2} {T0},{W/2} 13,4.6 13,-4.6" fill="url(#wood)"/>')
+g.append(f'<path d="M{T0},{-W/2} Q{T0-7},{-W/4} {T0},{-5} Q{T0-7},0 {T0},5 Q{T0-7},{W/4} {T0},{W/2}" fill="none" stroke="#8d8a84" stroke-width="1.2"/>')
+# 黒鉛の芯
+g.append('<polygon points="13,-4.6 13,4.6 0,0" fill="#2b2b2b"/><polygon points="13,-4.6 6,-2 13,-1" fill="#6d6d6d"/>')
+# 六角の軸（上の面・まん中・下の面）
+for y0_,y1_,c in [(-W/2,-5,'#e6e6e6'),(-5,5,'#b8b8b8'),(5,W/2,'#808080')]:
+    g.append(f'<path d="M{T0},{y0_} L{T1},{y0_} L{T1},{y1_} L{T0},{y1_} Q{T0-7},{(y0_+y1_)/2} {T0},{y0_}Z" fill="{c}"/>')
+g.append(f'<line x1="{T0+4}" y1="-5" x2="{T1}" y2="-5" stroke="#9a9a9a" stroke-width="0.8"/><line x1="{T0+4}" y1="5" x2="{T1}" y2="5" stroke="#6a6a6a" stroke-width="0.8"/>')
+# 金具（ぎざぎざの筋）と消しゴム
+g.append(f'<rect x="{T1}" y="{-W/2-1}" width="{F1-T1}" height="{W+2}" fill="url(#fer)"/>')
+for xx in (T1+5,T1+9,F1-9,F1-5):
+    g.append(f'<line x1="{xx}" y1="{-W/2-1}" x2="{xx}" y2="{W/2+1}" stroke="#7a7a7a" stroke-width="1"/>')
+g.append(f'<path d="M{F1},{-W/2+1} L{E1-6},{-W/2+1} Q{E1},{-W/2+1} {E1},{-W/2+7} L{E1},{W/2-7} Q{E1},{W/2-1} {E1-6},{W/2-1} L{F1},{W/2-1}Z" fill="url(#era)"/>')
+g.append(f'<path d="M0,0 L13,-4.6 L{T0},{-W/2} L{T1},{-W/2-1} L{F1},{-W/2-1} L{E1-6},{-W/2+1} Q{E1},{-W/2+1} {E1},{-W/2+7} L{E1},{W/2-7} Q{E1},{W/2-1} {E1-6},{W/2-1} L{F1},{W/2+1} L{T1},{W/2+1} L{T0},{W/2} L13,4.6 Z" fill="none" stroke="#3a3a3a" stroke-width="1.3" stroke-linejoin="round"/>')
+g.append('</g>')
+out+=g
+# 鉛筆画の要素：輪郭を鉛筆で軽くなぞった線（うすく）
+ang=math.radians(B); dx,dy=math.cos(ang),math.sin(ang); nx,ny=-dy,dx
+at=lambda u,v:(P[0]+dx*u+nx*v, P[1]+dy*u+ny*v)
+path(wob([at(0,0),at(T0,-W/2),at(E1,-W/2),at(E1,W/2),at(T0,W/2),at(0,0)],j=1.0,step=10),1.8,0.35)
 svg=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#ffffff"/>'+''.join(out)+'</svg>'
 open('public/icon.svg','w').write(svg)
