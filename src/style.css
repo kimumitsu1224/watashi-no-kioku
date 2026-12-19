@@ -75,7 +75,9 @@ button { cursor: pointer; }
 .date-top { position: relative; }
 .date-main, .date-sub { position: relative; z-index: 2; }
 /* 日付の右に、枠なしのノートと鉛筆の絵を大きく。日付がいちばん上（2026-12-19 kimumitsu） */
-.date-icon { position: absolute; z-index: 1; left: 100%; top: 50%; width: 104px; height: auto; margin-left: -34px; transform: translateY(-50%); pointer-events: none; }
+.date-icon { position: absolute; z-index: 1; left: 100%; top: 50%; width: 80px; height: auto; margin-left: -24px; transform: translateY(-46%); pointer-events: none; }
+/* 絵にかぶる日付の字を読みやすく：字のまわりに白いふちどり（2026-12-19 kimumitsu） */
+.date-main { text-shadow: 0 0 2px #fff, 0 0 4px #fff, 0 0 8px rgba(255,255,255,.85); }
 .date-sub { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
 .date-input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 
