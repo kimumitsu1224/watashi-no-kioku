@@ -24,21 +24,46 @@ def line(pts, closed=False, w=7):
 
 C=(236,262); A=-13
 R=lambda pts:[rot(p,C,A) for p in pts]
-# ノート
+# ノート（2026-12-19 kimumitsu「ノートはもう少しリアルに。でも鉛筆画の要素もありで」）
+# 白黒のまま、本物のリングノートらしく：下に落ちる影・重なったページの厚み・うすい罫線・
+# 穴とつやのある金属のリング。ページの子どもの絵と鉛筆は手描きの線のまま。
 x0,y0,x1,y1=130,118,345,410
-line(R([(x0,y0),(x1,y0),(x1,y1),(x0,y1)]),closed=True)
-# リング
-for i in range(6):
-    yy=y0+28+i*48
-    pts=[(x0-14+12*math.cos(t/10*2*math.pi), yy+9*math.sin(t/10*2*math.pi)) for t in range(11)]
-    line(R(pts), w=5.5)
+G=f'transform="rotate({A} {C[0]} {C[1]})"'
+out.append('<defs>'
+  '<filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter>'
+  '<linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ececea"/></linearGradient>'
+  '<linearGradient id="ring" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f4f4"/><stop offset="0.45" stop-color="#9a9a9a"/><stop offset="1" stop-color="#3c3c3c"/></linearGradient>'
+  '</defs>')
+out.append(f'<g {G}>')
+# 影
+out.append(f'<rect x="{x0+10}" y="{y0+16}" width="{x1-x0}" height="{y1-y0}" rx="6" fill="#000" opacity="0.28" filter="url(#sh)"/>')
+# 裏表紙（ボール紙）と重なったページ
+out.append(f'<rect x="{x0+7}" y="{y0+8}" width="{x1-x0}" height="{y1-y0}" rx="5" fill="#5a5a5a"/>')
+for k,c in [(5,'#d6d6d3'),(3,'#e6e6e3'),(1.5,'#f2f2f0')]:
+    out.append(f'<rect x="{x0+k}" y="{y0+k}" width="{x1-x0}" height="{y1-y0}" rx="4" fill="{c}" stroke="#bdbdb9" stroke-width="0.8"/>')
+# いちばん上のページ
+out.append(f'<rect x="{x0}" y="{y0}" width="{x1-x0}" height="{y1-y0}" rx="4" fill="url(#pg)" stroke="#a8a8a4" stroke-width="1.2"/>')
+# 罫線と余白の線
+for yy in range(y0+40, y1-12, 19):
+    out.append(f'<line x1="{x0+30}" y1="{yy}" x2="{x1-8}" y2="{yy}" stroke="#c9ced6" stroke-width="1.3"/>')
+out.append(f'<line x1="{x0+30}" y1="{y0+6}" x2="{x0+30}" y2="{y1-6}" stroke="#b9b9b9" stroke-width="1.4"/>')
+# 穴とリング
+for i in range(8):
+    yy=y0+24+i*36
+    out.append(f'<circle cx="{x0+13}" cy="{yy}" r="5" fill="#3a3a3a"/>')
+    out.append(f'<path d="M{x0+13},{yy} C{x0-4},{yy-3} {x0-22},{yy-6} {x0-20},{yy+3} C{x0-18},{yy+11} {x0-2},{yy+9} {x0+9},{yy+4}" fill="none" stroke="#2c2c2c" stroke-width="7.5" stroke-linecap="round"/>')
+    out.append(f'<path d="M{x0+13},{yy} C{x0-4},{yy-3} {x0-22},{yy-6} {x0-20},{yy+3} C{x0-18},{yy+11} {x0-2},{yy+9} {x0+9},{yy+4}" fill="none" stroke="url(#ring)" stroke-width="4.5" stroke-linecap="round"/>')
+out.append('</g>')
+# 鉛筆画の要素：ノートのふちを鉛筆で軽くなぞった線（うすく）
+path(wob(R([(x0,y0),(x1,y0),(x1,y1),(x0,y1)]),True,j=1.0), 2.0, 0.4)
 # ページに子どもの絵（本人の子どもが描いた鉛筆画を線だけにしたもの。2026-12-15 本人が「この絵を使っていい」と）
 import base64, os
 here=os.path.dirname(os.path.abspath(__file__))
 b64=base64.b64encode(open(os.path.join(here,'icon-drawing.png'),'rb').read()).decode()
 dw,dh=196,256
-ix,iy=(x0+x1)/2-dw/2+4,(y0+y1)/2-dh/2+4
-out.append(f'<image href="data:image/png;base64,{b64}" x="{ix}" y="{iy}" width="{dw}" height="{dh}" transform="rotate({A} {C[0]} {C[1]})"/>')
+ix,iy=(x0+x1)/2-dw/2+12,(y0+y1)/2-dh/2+6
+out.append(f'<image href="data:image/png;base64,{b64}" x="{ix}" y="{iy}" width="{dw}" height="{dh}" transform="rotate({A} {C[0]} {C[1]})" style="mix-blend-mode:multiply"/>')
+# 鉛筆の影（ノートの上に落ちる）
 # 鉛筆（右下から左上へ斜め）
 P=(338,318); B=-52  # 先端の位置と向き
 L,Wd=150,30
