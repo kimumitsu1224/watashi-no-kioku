@@ -108,7 +108,8 @@ out+=g
 ang=math.radians(B); dx,dy=math.cos(ang),math.sin(ang); nx,ny=-dy,dx
 at=lambda u,v:(P[0]+dx*u+nx*v, P[1]+dy*u+ny*v)
 path(wob([at(0,0),at(T0,-W/2),at(E1,-W/2),at(E1,W/2),at(T0,W/2),at(0,0)],j=1.0,step=10),1.8,0.35)
-svg=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#ffffff"/>'+''.join(out)+'</svg>'
+# 地の色：白いノートが背景に溶けないよう、アプリの上の帯と同じ 黄色→淡いピンク→空色 のグラデーション（2026-12-19 kimumitsu「バックの色とノートが同色なので別の色に」）
+svg=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4e3a2"/><stop offset="0.5" stop-color="#f3cddd"/><stop offset="1" stop-color="#b9dcf4"/></linearGradient></defs><rect width="512" height="512" fill="url(#bg)"/>'+''.join(out)+'</svg>'
 open('public/icon.svg','w').write(svg)
 # 日付の横にのせる絵（白地・枠なし、ノートと鉛筆のまわりだけ）。2026-12-19 kimumitsu「アイコンの枠はなくして、ノートと鉛筆の絵だけを大きく」
 open('public/icon-art.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="66 78 410 384">'+''.join(out)+'</svg>')
