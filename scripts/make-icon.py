@@ -110,3 +110,5 @@ at=lambda u,v:(P[0]+dx*u+nx*v, P[1]+dy*u+ny*v)
 path(wob([at(0,0),at(T0,-W/2),at(E1,-W/2),at(E1,W/2),at(T0,W/2),at(0,0)],j=1.0,step=10),1.8,0.35)
 svg=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#ffffff"/>'+''.join(out)+'</svg>'
 open('public/icon.svg','w').write(svg)
+# 日付の横にのせる絵（白地・枠なし、ノートと鉛筆のまわりだけ）。2026-12-19 kimumitsu「アイコンの枠はなくして、ノートと鉛筆の絵だけを大きく」
+open('public/icon-art.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="66 78 410 384">'+''.join(out)+'</svg>')

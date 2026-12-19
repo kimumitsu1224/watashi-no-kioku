@@ -72,8 +72,10 @@ button { cursor: pointer; }
 .date-label { position: relative; flex: 1; text-align: center; display: flex; flex-direction: column; align-items: center; line-height: 1.2; min-width: 0; border: none; background: none; padding: 4px 0; border-radius: 14px; }
 .date-label:hover { background: var(--glass); }
 .date-main { font: 700 32px var(--font-head); font-variant-numeric: tabular-nums; }
-.date-top { display: inline-flex; align-items: center; gap: 6px; }
-.date-icon { width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 1px 4px rgba(0,0,0,.18); flex: none; position: relative; z-index: 1; margin-left: -14px; transform: translateY(-9px); } /* 日付に少しかぶせる（2026-12-19 kimumitsu） */
+.date-top { position: relative; }
+.date-main, .date-sub { position: relative; z-index: 2; }
+/* 日付の右に、枠なしのノートと鉛筆の絵を大きく。日付がいちばん上（2026-12-19 kimumitsu） */
+.date-icon { position: absolute; z-index: 1; left: 100%; top: 50%; width: 104px; height: auto; margin-left: -34px; transform: translateY(-50%); pointer-events: none; }
 .date-sub { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
 .date-input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 

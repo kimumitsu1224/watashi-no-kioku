@@ -189,7 +189,7 @@ function renderHeader() {
       h('button', { class: 'nav-btn', 'aria-label': '前の日', onclick: () => load(addDays(date, -1)) }, '‹'),
       h('button', { class: 'date-label', 'aria-label': 'カレンダーを開いて日付を選ぶ', onclick: showCalendar },
         // 日付の右にアプリのアイコン（2026-12-19 kimumitsu）
-        h('span', { class: 'date-top' }, h('span', { class: 'date-main' }, `${m}月${d}日`), h('img', { class: 'date-icon', src: 'icon-192.png', alt: '', 'aria-hidden': 'true' })),
+        h('span', { class: 'date-top' }, h('span', { class: 'date-main' }, `${m}月${d}日`), h('img', { class: 'date-icon', src: 'icon-art.svg', alt: '', 'aria-hidden': 'true' })),
         h('span', { class: 'date-sub' }, `${y} · ${weekdayJa(date)}曜日 ▾`)),
       starGroup(),
       h('button', { class: 'nav-btn', 'aria-label': '次の日', onclick: () => load(addDays(date, 1)) }, '›')));
