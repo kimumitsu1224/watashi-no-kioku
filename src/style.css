@@ -72,6 +72,8 @@ button { cursor: pointer; }
 .date-label { position: relative; flex: 1; text-align: center; display: flex; flex-direction: column; align-items: center; line-height: 1.2; min-width: 0; border: none; background: none; padding: 4px 0; border-radius: 14px; }
 .date-label:hover { background: var(--glass); }
 .date-main { font: 700 32px var(--font-head); font-variant-numeric: tabular-nums; }
+.date-top { display: inline-flex; align-items: center; gap: 6px; }
+.date-icon { width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 1px 4px rgba(0,0,0,.18); flex: none; }
 .date-sub { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
 .date-input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 
