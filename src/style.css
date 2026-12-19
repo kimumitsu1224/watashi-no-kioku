@@ -75,7 +75,7 @@ button { cursor: pointer; }
 .date-top { position: relative; }
 .date-main, .date-sub { position: relative; z-index: 2; }
 /* 日付の右に、枠なしのノートと鉛筆の絵を大きく。日付がいちばん上（2026-12-19 kimumitsu） */
-.date-icon { position: absolute; z-index: 1; left: 100%; top: 50%; width: 80px; height: auto; margin-left: -24px; transform: translateY(-46%); pointer-events: none; }
+.date-icon { position: absolute; z-index: 1; left: 100%; top: 50%; width: 80px; height: auto; margin-left: -14px; transform: translateY(-46%); pointer-events: none; }
 /* 絵にかぶる日付の字を読みやすく：字のまわりに白いふちどり（2026-12-19 kimumitsu） */
 .date-main { text-shadow: 0 0 2px #fff, 0 0 4px #fff, 0 0 8px rgba(255,255,255,.85); }
 .date-sub { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
@@ -315,7 +315,7 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 
 /* ハート */
 .brand-right { display: inline-flex; align-items: baseline; gap: 8px; }
-.hearts { display: inline-flex; gap: 0; flex: none; }
+.hearts { display: inline-flex; gap: 0; flex: none; position: relative; z-index: 2; } /* 星は日付の横の絵より上に */
 .heart { border: none; background: none; padding: 10px 4px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; font-size: 24px; line-height: 1; color: rgba(255, 255, 255, 0.55); text-shadow: 0 0 1px rgba(150, 110, 0, 0.35); cursor: pointer; transition: transform .15s, color .15s; }
 .heart.on { color: var(--star); text-shadow: 0 0 1px rgba(150, 110, 0, 0.7), 0 0 6px rgba(255, 210, 60, 0.6); }
 .heart:active { transform: scale(1.15); }
