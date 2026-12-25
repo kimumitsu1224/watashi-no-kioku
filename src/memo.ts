@@ -329,7 +329,7 @@ async function photoUrl(id: string) {
 }
 
 function pickPhoto() {
-  const input = h('input', { type: 'file', accept: 'image/*' }) as HTMLInputElement;
+  const input = h('input', { type: 'file', accept: 'image/*,.heic,.heif' }) as HTMLInputElement;
   input.onchange = async () => {
     const f = input.files?.[0];
     if (!f) return;

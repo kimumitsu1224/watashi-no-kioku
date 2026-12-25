@@ -2,15 +2,28 @@
 
 import { type Aspect, type EditState, Editor, initialEdit, isUntouched, keepsAsIs, loadSource } from './photo.ts';
 import { h, clear } from './dom.ts';
+import { toJpegIfHeic } from './heic.ts';
+
+const heicNote = h('div', { class: 'toast making', role: 'status' }, 'iPhoneの写真をJPEGに変換しています…');
 
 const ASPECTS: [Aspect, string][] = [['orig', 'そのまま'], ['1:1', '正方形'], ['4:3', '横 4:3'], ['3:4', '縦 3:4'], ['16:9', '横長']];
 
 export async function openPhotoEditor(file: Blob): Promise<Blob | null> {
+  // iPhone の写真（HEIC）は、まず端末の中でJPEGに変換する（2026-12-25 kimumitsu）
+  try {
+    file = await toJpegIfHeic(file, (busy) => {
+      if (busy) document.body.append(heicNote);
+      else heicNote.remove();
+    });
+  } catch {
+    alertSheet('このiPhoneの写真（HEIC）は変換できませんでした。');
+    return null;
+  }
   let src: HTMLCanvasElement;
   try {
     src = await loadSource(file);
   } catch {
-    alertSheet('この写真は読み込めませんでした。JPEGかPNGの写真を選んでください。');
+    alertSheet('この写真は読み込めませんでした。JPEG・PNG・HEIC（iPhone）の写真を選んでください。');
     return null;
   }
   const ed = new Editor(src);

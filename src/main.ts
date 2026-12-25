@@ -647,7 +647,7 @@ function alertToast(msg: string) {
 }
 
 function pickPhoto(slot: number) {
-  const input = h('input', { type: 'file', accept: canMakeVideo() ? 'image/*,video/*' : 'image/*' }) as HTMLInputElement;
+  const input = h('input', { type: 'file', accept: canMakeVideo() ? 'image/*,.heic,.heif,video/*' : 'image/*,.heic,.heif' }) as HTMLInputElement;
   input.onchange = async () => {
     const f = input.files?.[0];
     if (!f) return;

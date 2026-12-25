@@ -14,5 +14,8 @@
     "vite": "6.3.5",
     "vite-plugin-singlefile": "2.2.0",
     "web-push": "^3.6.7"
+  },
+  "dependencies": {
+    "heic-to": "^1.6.7"
   }
 }
